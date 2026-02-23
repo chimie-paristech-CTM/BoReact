@@ -1,4 +1,12 @@
-# BoReact
+<p align="center">
+  <img src="BoReact/ui/icons/BoReact.png" width="120">
+</p>
+
+<h1 align="center">BoReact</h1>
+
+<p align="center">
+  Bayesian Optimization UI for Chemistry Workflows
+</p>
 
 BoReact is a user-friendly desktop UI for **Bayesian optimization in chemistry workflows**. It is designed for researchers who want practical experiment recommendations without having to build a BO stack from scratch.
 
