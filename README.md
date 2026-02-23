@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="BoReact/ui/icons/BoReact.png" width="600">
+  <img src="BoReact/ui/icons/BoReact.png" width="550">
 </p>
 
 
