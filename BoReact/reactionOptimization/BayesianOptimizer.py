@@ -1,8 +1,8 @@
 from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding
 from baybe.searchspace import SearchSpace
-from baybe.objectives import SingleTargetObjective
+from baybe.objectives import SingleTargetObjective, ParetoObjective
 from baybe.targets import NumericalTarget
-from baybe.acquisition import qLogExpectedImprovement
+from baybe.acquisition import qLogExpectedImprovement, qLogNParEGO
 from baybe.surrogates import GaussianProcessSurrogate
 from baybe.recommenders import (
     BotorchRecommender,
@@ -10,9 +10,12 @@ from baybe.recommenders import (
     TwoPhaseMetaRecommender,
 )
 from baybe.insights.shap import SHAPInsight
+from baybe.kernels import ScaleKernel, MaternKernel
+from baybe.priors.basic import GammaPrior
 
 
 import os
+import operator
 from typing import Dict, List, Optional, Tuple
 from scipy.stats import qmc
 
@@ -24,14 +27,15 @@ from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from baybe import Campaign
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
 import logging
+import math
 
 
 logger = logging.getLogger(__name__)
 
 class BayesianOptimizer:
 
-    def __init__(self, parameters: List[OptimizationParameter], target_name: str, experimental_data: Path = None, \
-                 objective: str = "maximize", recommender: recommenderBO = recommenderBO.BAYESIAN):
+    def __init__(self, parameters: List[OptimizationParameter], experimental_data: Path = None, \
+                 recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}):
         
         """Initalize bayesian optimizer for target optimization.
 
@@ -40,10 +44,13 @@ class BayesianOptimizer:
             target_name (str): Name of target to optimize
             experimental_data (Path, optional): Path of .xlsx file containing experimental data 
         """
-        self.target_name = target_name
-        self._objective_opt = objective
+        
         self._recommender_type = recommender
         self._parameters: List[OptimizationParameter] = parameters
+        self.target_objectives: Dict[str, str] = target_objectives
+        self.target_names = list(target_objectives.keys())
+        self.multi_BO = len(self.target_names) > 1
+
 
         # 1) Build discrete parameter objects and remember their grids
         self.opt_params: List[str] = []
@@ -108,24 +115,60 @@ class BayesianOptimizer:
 
 
         # Keep list with target appended (handy for slicing)
-        self.opt_params_with_target = list(self.opt_params) + [target_name]
+        self.opt_params_with_target = list(self.opt_params) + self.target_names.copy()
 
         # Construct Search Space of optimization model
         self.searchspace = SearchSpace.from_product(parameters=self._param_vars)
 
-
+        print("THE SEARCH SPACE OBJECT:")
         print(self.searchspace)
+        print(f"Length of target objectives: {len(self.target_objectives.keys())}")
 
-        # Define objective
-        if self._objective_opt.lower() == "minimize":
-            self.objective = SingleTargetObjective(target=NumericalTarget(name=target_name, mode="MIN"))
-        else:
-            self.objective = SingleTargetObjective(target=NumericalTarget(name=target_name, mode="MAX"))
+        if not self.multi_BO: 
+            objective_opt = self.target_objectives[self.target_names[0]]
+            # Define objective
+            if objective_opt.lower() == "minimize":
+                self.objective = SingleTargetObjective(target=NumericalTarget(name=self.target_names[0], mode="MIN"))
+            else:
+                self.objective = SingleTargetObjective(target=NumericalTarget(name=self.target_names[0], mode="MAX"))
+        else:   
+            targets = [] 
+            for target in self.target_objectives.keys():
+                    if self.target_objectives[target].lower() == "minimize":
+                        targets.append(NumericalTarget(name=target, minimize=True))
+                    else:
+                        targets.append(NumericalTarget(name=target, minimize=False))
+            self.objective = ParetoObjective(targets=targets)
+            
+        
+        # Set up kernel with adaptive hyperprior
+        feat_dim = len(self.searchspace.comp_rep_columns)
+        print(f"Dimensionality of the search space: {feat_dim}")
+        x = math.sqrt(feat_dim)
+        l_mean = 0.4 * x + 4.0
 
+        lengthscale_prior = GammaPrior(2.0*l_mean, 2.0)
+        lengthscale_initial_value = l_mean
+        outputscale_prior = GammaPrior(1.0*l_mean, 1.0)
+        outputscale_initial_value = l_mean
+
+        kernel_adaptive =  ScaleKernel(
+            MaternKernel(
+                nu=2.5,
+                lengthscale_prior=lengthscale_prior,
+                lengthscale_initial_value=lengthscale_initial_value,
+            ),
+            outputscale_prior=outputscale_prior,
+            outputscale_initial_value=outputscale_initial_value,
+        )
 
         # Set up your surrogate and acquisition
-        self.surrogate  = GaussianProcessSurrogate()
-        self.acquisition = qLogExpectedImprovement()
+        self.surrogate  = GaussianProcessSurrogate(kernel_or_factory=kernel_adaptive)
+
+        if self.multi_BO:
+            self.acquisition = qLogNParEGO()
+        else:
+            self.acquisition = qLogExpectedImprovement()
 
         # Initialize Bayesian Optimization recommender
         self.recommender = BotorchRecommender(surrogate_model=self.surrogate, acquisition_function=self.acquisition)
@@ -225,18 +268,19 @@ class BayesianOptimizer:
 
     # ==== HELPER FUNCTIONS TO EXTRACT DATA FOR UI PLOTS / CARDS ====
 
-    def get_convergence(self) -> Dict[str, List[float]]:
+    def get_convergence_1D(self) -> Dict[str, List[float]]:
         """
         Returns raw target per iteration and best-so-far series.
         Adapted for both maximization and minimization objectives.
         """
         df = self.experimental_opt_df
-        if df.empty or self.target_name not in df.columns:
+        if df.empty or self.target_names[0] not in df.columns:
             return {"iter": [], "y": [], "best_so_far": []}
 
-        y = df[self.target_name].astype(float).to_numpy()
+        y = df[self.target_names[0]].astype(float).to_numpy()
 
-        if self._objective_opt.lower() == "minimize":
+        objective_opt = self.target_objectives[self.target_names[0]]
+        if objective_opt.lower() == "minimize":
             best = np.minimum.accumulate(y)
         else:
             best = np.maximum.accumulate(y)
@@ -248,8 +292,7 @@ class BayesianOptimizer:
             "best_so_far": best.round(4).tolist(),
         }
 
-
-    def get_best_observed(self) -> Optional[Dict[str, float]]:
+    def get_best_observed_1D(self) -> Optional[Dict[str, float]]:
         """
         Returns the best observed target and the corresponding parameter setting,
         depending on the optimization objective (maximize/minimize).
@@ -258,17 +301,65 @@ class BayesianOptimizer:
         if df.empty:
             return None
 
-        if self._objective_opt.lower() == "minimize":
-            i = df[self.target_name].astype(float).idxmin()
+        objective_opt = self.target_objectives[self.target_names[0]]
+        if objective_opt.lower() == "minimize":
+            i = df[self.target_names[0]].astype(float).idxmin()
         else:
-            i = df[self.target_name].astype(float).idxmax()
+            i = df[self.target_names[0]].astype(float).idxmax()
 
         row = df.loc[i]
         params = {p: row[p] for p in self.opt_params if p in row}
 
-        return {"target": float(row[self.target_name]), "params": params}
+        return {"target": float(row[self.target_names[0]]), "params": params}
 
+    def get_pareto_front(self) -> List:
+        """
+        Returns the current Pareto front as a list.
+        Uses a simple non-dominated sorting approach on the observed data.
+        """
 
+        df = self.experimental_opt_df
+        if df.empty or any(t not in df.columns for t in self.target_names):
+            return {t: [] for t in self.target_names}
+
+        # Extract target values
+        targets = df[self.target_names]
+
+        # Non-dominated sorting
+        is_dominant = True
+        ifront = []
+
+        ops = {">": operator.gt, "<": operator.lt}
+
+        if self.target_objectives[self.target_names[0]].lower() == "maximize":
+            comparison_0 = ops[">"]
+        else:
+            comparison_0 = ops["<"]
+        
+        if self.target_objectives[self.target_names[1]].lower() == "maximize":
+            comparison_1 = ops[">"]
+        else:
+            comparison_1 = ops["<"]
+
+        for i in targets.index.values:
+            is_dominant = True
+            for j in targets.index.values:
+                if i == j:
+                    continue
+                if comparison_0(targets[self.target_names[0]][j], targets[self.target_names[0]][i]) and comparison_1(targets[self.target_names[1]][j], targets[self.target_names[1]][i]):
+                    is_dominant = False
+                
+            if is_dominant:
+                ifront.append(i)
+        
+        it = np.arange(1, len(targets) + 1)
+        return {
+            "iter": it.tolist(),
+            "target_values": targets, 
+            "target_1": targets[self.target_names[0]][ifront].round(4).tolist(),
+            "target_2": targets[self.target_names[1]][ifront].round(4).tolist(),
+        }
+        
     # ───────────────────── DATA FOR UI: ACQUISITION (1D/2D) ─────────────────────
     def _default_fix_setting(self) -> Dict[str, float]:
         """
@@ -276,12 +367,11 @@ class BayesianOptimizer:
         - If we have data: use best observed params
         - Else: use middle value of each discrete grid
         """
-        best = self.get_best_observed()
+        best = self.get_best_observed_1D()
         if best:
             return best["params"]
-
         fixed = {}
-        for p, vals in self._param_values.items():
+        for p, vals in self._param_values.items():     
             if p in self._categorical_params:
                 fixed[p] = vals[0]        # pick first category
             else:
@@ -296,7 +386,7 @@ class BayesianOptimizer:
             return pd.DataFrame()
                 
         fixed = fixed_at or self._default_fix_setting()
-
+       
         xs = self._param_values[param]
         rows = []
         for v in xs:
@@ -337,8 +427,8 @@ class BayesianOptimizer:
         stats = self.campaign.posterior_stats(pool)
         
         # Acquire stats
-        mean = np.asarray(stats[f"{self.target_name}_mean"], dtype=float)
-        std = np.asarray(stats[f"{self.target_name}_std"], dtype=float)
+        mean = np.asarray(stats[f"{self.target_names[0]}_mean"], dtype=float)
+        std = np.asarray(stats[f"{self.target_names[0]}_std"], dtype=float)
 
         return {
             "x": pool[param].astype(float).tolist(),
@@ -347,7 +437,7 @@ class BayesianOptimizer:
         }
 
     # ───────────────────── DATA FOR UI: IMPORTANCE (1D) ─────────────────────
-    def get_importance(self, method: str = "SHAP") -> Dict[str, float]:
+    def get_importance(self, method: str = "SHAP", target_name: str = "Target", index: int = 0) -> Dict[str, float]:
         """
         Lightweight importance proxy. Default: Spearman |rho| between each parameter and target.
         (If BayBE SHAP extras are installed and you want SHAP, we can extend this later.)
@@ -358,7 +448,7 @@ class BayesianOptimizer:
         
         if method.lower() == "spearman":
 
-            y = df[self.target_name].astype(float)
+            y = df[target_name].astype(float)
             out: Dict[str, float] = {}
 
             for p in self.opt_params:
@@ -379,7 +469,7 @@ class BayesianOptimizer:
 
         # Explain the same rows/columns you use for importance
         X = df[[c for c in self.opt_params if c in df.columns]]
-        exp = insight.explain_target(0)  # single target -> index 0
+        exp = insight.explain_target(target_index=index)  # single target -> index 0
 
         # Aggregate to global importances: mean absolute shap per feature
         shap_vals = exp.values
@@ -401,7 +491,7 @@ class BayesianOptimizer:
 
 
     # ───────────────────── DATA FOR UI: COVERAGE (2D PROJECTION) ─────────────────────
-    def get_coverage_projection(self, next_re=None) -> Dict[str, object]:
+    def get_coverage_projection(self, next_re=None, target_name : str = None) -> Dict[str, object]:
         """
         2D PCA projection with:
             - categorical parameters target-encoded via mean yield
@@ -414,18 +504,19 @@ class BayesianOptimizer:
 
         if df.empty and not next_re:
             return {"x": [], "y": [], "c": []}
-
+        
         # Build a combined dataframe: real experiments + recommendation rows
         if next_re:
             rec_rows = []
             for rec in next_re:
                 params = rec.get("params", {})
                 row = {p: params.get(p, None) for p in self.opt_params}
-                row[self.target_name] = None    # no target for recommendation
+                row[target_name] = None    # no target for recommendation
                 rec_rows.append(row)
             df_all = pd.concat([df, pd.DataFrame(rec_rows)], ignore_index=True)
         else:
             df_all = df.copy()
+        
 
         # Indices of real data vs. recommendations
         n_real = len(df)
@@ -449,7 +540,7 @@ class BayesianOptimizer:
             if name in self._categorical_params:
                 # Target encoding: mean yield of category (using real-data only!)
                 if n_real > 0:
-                    enc_map = df.groupby(name)[self.target_name].transform("mean").to_dict()
+                    enc_map = df.groupby(name)[target_name].transform("mean").to_dict()
                     encoded_all = col.map(enc_map)
                     encoded_exp = col_exp.map(enc_map)
                 else:
@@ -546,7 +637,7 @@ class BayesianOptimizer:
         comp_exp = 2*comp_exp - 1
 
         # ───────────────────── STEP 4 — Colors (target variable) ─────────────────────
-        c_real = df[self.target_name].astype(float).to_numpy()
+        c_real = df[target_name].astype(float).to_numpy()
         c_extra = [None] * (n_total - n_real)
         c_out = list(c_real) + c_extra
 
@@ -587,10 +678,14 @@ class BayesianOptimizer:
             row = rec.iloc[i]
             params = {p: row[p] for p in self.opt_params if p in row}
             if stats is not None:
-                m = float(stats.iloc[i][f"{self.target_name}_mean"])
-                s = float(stats.iloc[i][f"{self.target_name}_std"])
-                ci = (m - 1.96 * s, m + 1.96 * s)
-                out.append({"params": params, "pred_mean": m, "pred_std": s, "ci95": ci})
+                m = []
+                s = []
+                ci  = []
+                for j, target in enumerate(self.target_names):
+                    m.append(float(stats.iloc[i][f"{target}_mean"]))
+                    s.append(float(stats.iloc[i][f"{target}_std"]))
+                    ci.append((m[j] - 1.96 * s[j], m[j] + 1.96 * s[j]))
+                out.append({"params": params, "pred_mean": m, "pred_std": s, "ci95": ci, "target": self.target_names})
             else:
                 out.append({"params": params})
 
