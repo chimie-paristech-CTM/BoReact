@@ -1,3 +1,4 @@
+from baybe import targets
 from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding
 from baybe.searchspace import SearchSpace
 from baybe.objectives import SingleTargetObjective, ParetoObjective
@@ -115,7 +116,7 @@ class BayesianOptimizer:
 
 
         # Keep list with target appended (handy for slicing)
-        self.opt_params_with_target = list(self.opt_params) + self.target_names.copy()
+        self.opt_params_with_target = list(self.opt_params) + self.target_names
 
         # Construct Search Space of optimization model
         self.searchspace = SearchSpace.from_product(parameters=self._param_vars)
@@ -312,53 +313,57 @@ class BayesianOptimizer:
 
         return {"target": float(row[self.target_names[0]]), "params": params}
 
-    def get_pareto_front(self) -> List:
-        """
-        Returns the current Pareto front as a list.
-        Uses a simple non-dominated sorting approach on the observed data.
-        """
-
+    def get_pareto_front(self) -> dict:
         df = self.experimental_opt_df
         if df.empty or any(t not in df.columns for t in self.target_names):
             return {t: [] for t in self.target_names}
 
-        # Extract target values
-        targets = df[self.target_names]
+        targets = df[self.target_names].copy()
 
-        # Non-dominated sorting
-        is_dominant = True
+        # Normalize: convert everything to minimization
+        # Multiply maximize targets by -1 so we can always use "lower is better"
+        signs = []
+        for t in self.target_names:
+            if self.target_objectives[t].lower() == "maximize":
+                signs.append(-1)
+            else:
+                signs.append(1)
+
+        normed = targets.copy()
+        for t, s in zip(self.target_names, signs):
+            normed[t] = normed[t] * s
+
         ifront = []
+        indices = targets.index.values
 
-        ops = {">": operator.gt, "<": operator.lt}
-
-        if self.target_objectives[self.target_names[0]].lower() == "maximize":
-            comparison_0 = ops[">"]
-        else:
-            comparison_0 = ops["<"]
-        
-        if self.target_objectives[self.target_names[1]].lower() == "maximize":
-            comparison_1 = ops[">"]
-        else:
-            comparison_1 = ops["<"]
-
-        for i in targets.index.values:
+        for i in indices:
             is_dominant = True
-            for j in targets.index.values:
+            for j in indices:
                 if i == j:
                     continue
-                if comparison_0(targets[self.target_names[0]][j], targets[self.target_names[0]][i]) and comparison_1(targets[self.target_names[1]][j], targets[self.target_names[1]][i]):
+                # j dominates i if j is better-or-equal in all objectives
+                # and strictly better in at least one
+                better_or_equal = all(
+                    normed[t][j] <= normed[t][i] for t in self.target_names
+                )
+                strictly_better = any(
+                    normed[t][j] < normed[t][i] for t in self.target_names
+                )
+                if better_or_equal and strictly_better:
                     is_dominant = False
-                
+                    break  # No need to check further — i is already dominated
+
             if is_dominant:
                 ifront.append(i)
-        
+
         it = np.arange(1, len(targets) + 1)
         return {
             "iter": it.tolist(),
-            "target_values": targets, 
+            "target_values": targets,
             "target_1": targets[self.target_names[0]][ifront].round(4).tolist(),
             "target_2": targets[self.target_names[1]][ifront].round(4).tolist(),
         }
+    
         
     # ───────────────────── DATA FOR UI: ACQUISITION (1D/2D) ─────────────────────
     def _default_fix_setting(self) -> Dict[str, float]:
@@ -469,7 +474,8 @@ class BayesianOptimizer:
 
         # Explain the same rows/columns you use for importance
         X = df[[c for c in self.opt_params if c in df.columns]]
-        exp = insight.explain_target(target_index=index)  # single target -> index 0
+        
+        exp = insight.explain_target(index)  # single target -> index 0
 
         # Aggregate to global importances: mean absolute shap per feature
         shap_vals = exp.values

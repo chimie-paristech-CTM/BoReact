@@ -197,10 +197,10 @@ class RecommendationPanel(QWidget):
     def _build_page_for_rec(self, rec: Dict[str, object]) -> QWidget:
         """Create one stacked page with KPI cards for a single recommendation."""
         params: Dict[str, float] = rec.get("params", {}) or {}
-        mean = float(rec.get("pred_mean", 0.0))
-        std = float(rec.get("pred_std", 0.0))
-        ci = rec.get("ci95", (mean - 1.96 * std, mean + 1.96 * std))
-        lo, hi = float(ci[0]), float(ci[1])
+        mean = rec.get("pred_mean", [0.0])
+        std = rec.get("pred_std", [0.0])
+        ci = rec.get("ci95", [(mean[0] - 1.96 * std[0], mean[0] + 1.96 * std[0])])
+        target_names = rec.get("target", [])
 
         page = QWidget()
         v = QVBoxLayout(page)
@@ -227,7 +227,9 @@ class RecommendationPanel(QWidget):
         c = 0
         for name in names:
             val = params[name]
-            sub = f"Expected {self._target_name}: {mean:.2f} [{lo:.2f}–{hi:.2f}]"
+            sub = ""
+            for i, target in enumerate(target_names):
+                sub += f"Expected {target}: {float(mean[i]):.2f} ± {1.96 * float(std[i]):.2f} \n"
             if isinstance(val, float):
                 card = self._make_card(title=name, value=f"{val:.2f}", sub=sub)
             else:

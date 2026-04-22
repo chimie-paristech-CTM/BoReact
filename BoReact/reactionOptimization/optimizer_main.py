@@ -6,10 +6,9 @@ from BoReact.reactionOptimization.dataclasses import OptimizationParameter, reco
 def main(
     experimental_data: str,
     parameter_optimization: List[OptimizationParameter],
-    target_name: str = "Conversion",
     batch_size: int = 1,
-    objective: str = "maximize",
-    recommender_type = recommenderBO.BAYESIAN
+    recommender_type = recommenderBO.BAYESIAN,
+    target_objectives: Dict[str, str] = {}
 ) -> Dict[str, object]:
     """
     Build BO campaign from inputs and compute all datasets needed by the UI graphics.
@@ -33,10 +32,9 @@ def main(
     # 1) Init optimizer and ingest existing data (if any)
     optimizer = BayesianOptimizer(
         parameters=parameter_optimization,
-        target_name=target_name,
         experimental_data=experimental_data,
-        objective=objective,
-        recommender=recommender_type
+        recommender=recommender_type,
+        target_objectives=target_objectives
     )
 
     print(f"Loaded {len(optimizer.experimental_opt_df)} existing experiments.")
@@ -45,12 +43,16 @@ def main(
     params = list(optimizer.opt_params)
     num_params = list(optimizer._numeric_params)
     cat_params = list(optimizer._categorical_params)
+    target_names = list(optimizer.target_objectives.keys())
 
     # 2) Convergence (best-so-far curve + observed y)
-    convergence = optimizer.get_convergence()
+    if optimizer.multi_BO:
+      convergence = optimizer.get_pareto_front()
+    else:
+      convergence = optimizer.get_convergence_1D()
 
     print(f"Convergence data: {convergence}")
-
+  
     # 3) Acquisition (1D) + Posterior (1D)
     acquisition_1d_params = num_params  # do all by default
 
@@ -67,23 +69,25 @@ def main(
           posterior_1d[p] = optimizer.get_posterior_1d(p)
 
       print(f"Got 1D acquisition/posterior for params: {list(acquisition_1d.keys())}")
-
-      importance = optimizer.get_importance(method="SHAP")
-      print(f"Got importance for params: {list(importance.keys())}")
     else:
       acquisition_1d = None
       posterior_1d = None
-      importance = None
-
+      
     # 7) Next recommendation card(s)
     next_recommendation = optimizer.get_next_recommendation(batch_size=batch_size)
 
-    # 6) Get coverage with next points (2D projection of tried points)
+    # 6) Get coverage with next points (2D projection of tried points) 
     if len(optimizer.experimental_opt_df.index) > 4:
-      coverage = optimizer.get_coverage_projection(next_recommendation)
-      print(f"Got coverage for param pair: {coverage['x']}, {coverage['y']}")
+      coverage = {}
+      importance = {}
+      for i, target in enumerate(target_names):
+        coverage[target] = optimizer.get_coverage_projection(next_recommendation, target)
+        print(f"Got coverage for param pair: {coverage[target]['x']}, {coverage[target]['y']}")
+        importance[target] = optimizer.get_importance(method="SHAP", target_name=target, index=i)
+        print(f"Got importance for params: {list(importance[target].keys())}")
     else:
       coverage = None
+      importance = None
 
     print(f"Got stats: acquisition_1d={acquisition_1d is not None}, importance={importance is not None}, coverage={coverage is not None}")
 
@@ -98,8 +102,8 @@ def main(
         "acquisition_1d": acquisition_1d,
         "posterior_1d": posterior_1d,
         "importance": importance,
-        "coverage": coverage,
+        "coverage": coverage, 
         "next_recommendation": next_recommendation,
-        "objective": objective,
-        "meta": {"params": params, "num_params": num_params, "cat_params": cat_params, "target": target_name, "historical_data": historical_data_df},
+        "objective": target_objectives,
+        "meta": {"params": params, "num_params": num_params, "cat_params": cat_params, "target": optimizer.target_names, "historical_data": historical_data_df},
     }

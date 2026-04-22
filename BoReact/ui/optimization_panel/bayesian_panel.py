@@ -262,19 +262,20 @@ class BayesianOptPanel(QWidget):
         self.output_panel.reset()
 
         # 1) Grab inputs from the left panel
-        cfg = self.input_panel.selected_excel_config()   # {'file_path','param_columns','target_column', 'dataframe'}
+        cfg = self.input_panel.selected_excel_config()   # {'file_path','param_columns','target_columns', 'dataframe'}
         space_dict = self.input_panel.selected_param_space()
         advanced_cfg = self.input_panel.selected_advanced()  # {'batch_size': int, 'objective': str}
+        target_objectives = self.input_panel.selected_targets_objectives()  # {'targets': {target_name: {"objective": "maximize"/"minimize"}}}
 
         print('RUN EXCEL CONFIG:', cfg)
 
-        if not cfg or not cfg.get("file_path") or not cfg.get("target_column") or not space_dict:
+        if not cfg or not cfg.get("file_path") or not cfg.get("target_columns") or not space_dict:
             QMessageBox.warning(self, "Missing inputs",
                                 "Please select an Excel file, a target column, and set valid bounds/steps.")
             return
         
 
-        target_name = cfg["target_column"]
+        target_name = cfg["target_columns"]
 
         self.experimental_data = cfg["file_path"]
         df_in = pd.read_excel(self.experimental_data) # Input dataframe
@@ -296,7 +297,6 @@ class BayesianOptPanel(QWidget):
 
 
         batch_size = advanced_cfg.get("batch_size", 1)
-        objective = advanced_cfg.get("objective", "maximize")
         recommender = self.parse_recommender(advanced_cfg.get("recommender", "bayesian"))
 
 
@@ -439,10 +439,9 @@ class BayesianOptPanel(QWidget):
             kwargs=dict(
                 experimental_data= self.experimental_data,
                 parameter_optimization=parameter_optimization,
-                target_name=target_name,
                 batch_size=batch_size,
-                objective=objective,
-                recommender_type=recommender
+                recommender_type=recommender,
+                target_objectives=target_objectives
             )
         )
         self.worker.moveToThread(self.thread)

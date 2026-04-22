@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Dict, List, Tuple
 
-from BoReact.ui.qt import QWidget, QVBoxLayout
+from BoReact.ui.qt import QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QSizePolicy, Qt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 import numpy as np
@@ -35,7 +35,7 @@ class VarImportance(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self._importance: Dict[str, float] = {}
+        self._importance: Dict[str, Dict[str, float]] = {}
         self._build_ui()
 
     # ───────────────────────── UI ───────────────────────── #
@@ -44,10 +44,68 @@ class VarImportance(QWidget):
         root.setContentsMargins(5, 5, 10, 5)
         root.setSpacing(6)
 
+        # Top widget
+        top = QHBoxLayout()
+        top.setContentsMargins(30, 0, 30, 0)
+        top.setSpacing(0)
+
+        self.target_combo = QComboBox()
+        self.target_combo.currentTextChanged.connect(self._on_param_changed)
+
+        # Make it span full width
+        self.target_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.target_combo.setFixedHeight(30)   # subtle, modern height
+        self.target_combo.setMaximumWidth(275)   # ← tweak to taste
+        self.target_combo.setEditable(True)
+        le = self.target_combo.lineEdit()
+        le.setReadOnly(True)  # user can’t type
+        le.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # keep it clean (no extra frame on the line edit)
+        le.setFrame(False)
+        le.setStyleSheet("background: transparent; font-weight:300;") 
+        
+        # Minimal, palette-based style
+        self.target_combo.setStyleSheet(f"""
+            QComboBox {{
+                padding: 4px 10px;
+                font-size: 13px;                  /* bigger than list */
+                font-weight: 300;                 /* bold(ish) for selected text */
+                color: #222;
+                background: #FFFFFF;
+                border: 1px solid {PRIMARY_BEST};
+                border-radius: 6px;
+            }}
+            QComboBox:hover {{
+                border-color: {PRIMARY_LIGHT};
+            }}
+            QComboBox:focus {{
+                border: 1px solid {PRIMARY_DARK_BEST};
+                outline: none;
+            }}
+            /* popup list */
+            QComboBox QAbstractItemView {{
+                background: #FFFFFF;
+                border: 1px solid {SPINE_COLOR};
+                outline: none;
+                selection-background-color: #EDFFFA; /* light teal tint */
+                selection-color: #111;
+            }}
+            /* optional: divider before arrow */
+            QComboBox::drop-down {{
+                border-left: 1px solid {SPINE_COLOR};
+                width: 26px;
+            }}
+        """)
+
+        # Add with stretch=1 so it consumes the entire row
+        top.addWidget(self.target_combo, 1, Qt.AlignmentFlag.AlignVCenter)
+
         self.fig = Figure(figsize=(5, 3.0), constrained_layout=True)
         self.fig.set_facecolor("#FFFFFF")
         self.canvas = FigureCanvasQTAgg(self.fig)
         root.addWidget(self.canvas)
+        root.addLayout(top)
 
         self.ax = self.fig.add_subplot(111)
         self._draw_empty()
@@ -55,8 +113,24 @@ class VarImportance(QWidget):
     # ────────────────────── Public API ───────────────────── #
     def run(self, results: Dict[str, object]):
         imp: Dict[str, float] = (results or {}).get("importance", {}) or {}
-        self._importance = {k: float(v) for k, v in imp.items()}
-        self._plot()
+        self._target_names: List[str] = list(imp.keys())
+        self._importance = imp
+
+        # Populate combo from target names
+        items = self._target_names
+        
+        self.target_combo.blockSignals(True)
+        self.target_combo.clear()
+        self.target_combo.addItems(items)
+        self.target_combo.blockSignals(False)
+
+        # Default selection
+        self._current = items[0] if items else None
+        if self._current:
+            self.target_combo.setCurrentText(self._current)
+            self._plot_for_target(self._current)
+        else:
+            self._draw_empty()
 
     def reset(self):
         self._importance = {}
@@ -92,15 +166,21 @@ class VarImportance(QWidget):
             self.ax.grid(False)
             self.canvas.draw_idle()
 
-    def _plot(self):
+    def _on_param_changed(self, name: str):
+        self._current = name
+        self._plot_for_target(name)
+    
+    def _plot_for_target(self, name: str):
         self.ax.clear()
 
         if not self._importance:
             self._draw_empty("Not sufficient observations for statistics")
             return
 
+        data = {k: float(v) for k, v in self._importance[name].items()}
+
         # Sort by importance (desc), build arrays
-        items: List[Tuple[str, float]] = sorted(self._importance.items(), key=lambda kv: kv[1], reverse=True)
+        items: List[Tuple[str, float]] = sorted(data.items(), key=lambda kv: kv[1], reverse=True)
         names = [k for k, _ in items]
         vals = np.array([float(v) for _, v in items], dtype=float)
 

@@ -68,11 +68,11 @@ class _PandasPreviewModel(QAbstractTableModel):
 # ------------------------------ #
 class _ExcelPreviewDialog(QDialog):
     """Shows a 10-row preview and lets the user select parameter columns + target column."""
-    confirmed = Signal(list, str, dict)  # (param_columns, target_column, param_types)
+    confirmed = Signal(list, list, dict)  # (param_columns, target_columns, param_types)
 
     def __init__(self, df: pd.DataFrame, parent: QWidget | None = None,
                  initial_params: Optional[List[str]] = None,
-                 initial_target: Optional[str] = None,
+                 initial_target: Optional[List[str]] = None,
                  initial_types: Optional[Dict[str, str]] = None,):
         
         super().__init__(parent)
@@ -80,7 +80,7 @@ class _ExcelPreviewDialog(QDialog):
         self.setModal(True)
         self._df = df
         self._initial_params = set(initial_params or [])
-        self._initial_target = initial_target
+        self._initial_target = set(initial_target or [])
         self._initial_types = dict(initial_types) if initial_types else {}
         self._param_type_map = dict(self._initial_types)  # name -> "discrete" / "categorical"
         self._type_combos: Dict[str, QComboBox] = {}
@@ -454,54 +454,117 @@ class _ExcelPreviewDialog(QDialog):
         sep.setStyleSheet(f"color:{GRID_COLOR};")
 
         right = QVBoxLayout()
-        lbl_target = QLabel("Target (select one):")
+        lbl_target = QLabel("Targets:")
         lbl_target.setStyleSheet("font-weight:bold;")
-        self.target_combo = QComboBox()
+        
+        self.targets_tree = QTreeWidget()
+        self.targets_tree.setColumnCount(2)
 
-        view = QListView()
-        view.setMouseTracking(True)     # enable hover tracking
-        self.target_combo.setView(view)
-        # after creating self.target_combo
-        self.target_combo.setStyleSheet(f"""
-            QComboBox {{
-                padding: 6px 10px;
-                border: 1px solid {GRID_COLOR};
+        # Hide header row
+        self.targets_tree.setHeaderHidden(True)
+
+        self.targets_tree.setStyleSheet(f"""
+            QTreeWidget {{
+                background: #FFFFFF;
+                border: 0px solid {GRID_COLOR};
                 border-radius: 6px;
-                background: #FAFAFA;
                 font-size: 12px;
+                outline: none;
             }}
-            QComboBox::drop-down {{
+
+            /* --- Header --- */
+            QHeaderView::section {{
+                background: #F8F8F8;
+                color: #333;
+                padding: 6px 8px;
+                font-weight: bold;
+                border: none;
+                border-right: 1px solid {SPINE_COLOR};
+            }}
+            QHeaderView::section:last {{
+                border-right: none;
+            }}
+
+            /* --- Rows --- */
+            QTreeView::item {{
+                height: 26px;
+                padding: 4px 6px;
                 border: none;
             }}
 
-            /* Popup list styling */
-            QComboBox QAbstractItemView {{
-                background: #FFFFFF;
-                border: 1px solid {GRID_COLOR};
-                outline: 0;
+            QTreeView::item:hover {{
+                background: #F5F5F5;
+                border-radius: 4px;
             }}
-            QComboBox QAbstractItemView::item {{
-                padding: 6px 10px;
-                color: #222;
+
+            QTreeView::item:selected {{
+                background: {SECONDARY_LIGHT};
+                color: #000;
+                border-radius: 4px;
             }}
-            /* Hovered row */
-            QComboBox QAbstractItemView::item:hover {{
-                background: #F0F4FF;          /* light violet/blue hover */
-                color: #111;
+
+            /* --- Checkbox indicator (modern, flat, sleek) --- */
+            QTreeView::indicator {{
+                width: 14px;
+                height: 14px;
             }}
-            /* Selected row (active/inactive) */
-            QComboBox QAbstractItemView::item:selected,
-            QComboBox QAbstractItemView::item:selected:!active {{
-                background: {SECONDARY};       /* teal */
-                color: #000;                    /* readable text */
+
+            QTreeView::indicator:unchecked {{
+                border: 2px solid {SECONDARY};
+                border-radius: 4px;
+                background: transparent;
+            }}
+
+            QTreeView::indicator:unchecked:hover {{
+                border-color: {SECONDARY_DARK};
+            }}
+
+            QTreeView::indicator:checked {{
+                border: 2px solid {SECONDARY};
+                background: {SECONDARY};
+                border-radius: 4px;
+            }}
+
+            QTreeView::indicator:checked:hover {{
+                background: {SECONDARY_DARK};
+                border-color: {SECONDARY_DARK};
+            }}
+
+            /* --- Remove ugly dotted lines / focus rect --- */
+            QTreeView::branch {{
+                background: transparent;
+            }}
+            QTreeView::branch::line {{
+                background: transparent;
+            }}
+            QTreeView::branch::closed,
+            QTreeView::branch::open {{
+                image: none;
             }}
         """)
 
-        self.target_combo.addItems([str(c) for c in self._df.columns])
-        if self._initial_target in self._df.columns:
-            self.target_combo.setCurrentText(self._initial_target)
+
+        self.targets_tree.setColumnCount(2)
+        self.targets_tree.setHeaderLabels(["", ""])
+        self.targets_tree.header().setStretchLastSection(False)
+        self.targets_tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.targets_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.targets_tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.targets_tree.header().resizeSection(2, 180)   # example: 180px
+        self.targets_tree.header().setStyleSheet("border: none;")
         right.addWidget(lbl_target)
-        right.addWidget(self.target_combo)
+        right.addWidget(self.targets_tree)
+
+        # Add rows
+        self._tree_items_targets = {}
+
+        for col in self._df.columns:
+            item = QTreeWidgetItem(self.targets_tree)
+            item.setText(1, col)  # column name
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(0, Qt.CheckState.Checked if col in self._initial_target else Qt.CheckState.Unchecked)
+
+            self._tree_items_targets[col] = item
 
         mv.addLayout(left, 2)
         mv.addWidget(sep)
@@ -590,23 +653,25 @@ class _ExcelPreviewDialog(QDialog):
             if item.checkState(0) == Qt.CheckState.Checked:
                 params.append(name)
 
-        target = self.target_combo.currentText().strip()
+        targets = []
+        for name, item in self._tree_items_targets.items():
+            if item.checkState(0) == Qt.CheckState.Checked:
+                targets.append(name)
 
-        if not target:
-            QMessageBox.warning(self, "Missing target", "Please select a target column.")
+        if len(targets) == 0:
+            QMessageBox.warning(self, "Missing target", "Please select at least one target column.")
             return
         if len(params) == 0:
             QMessageBox.warning(self, "Missing parameters", "Please select at least one parameter column.")
             return
-        if target in params:
+        if any(map( lambda v: v in targets, params)):
             resp = QMessageBox.question(
                 self, "Target also in parameters?",
-                f"'{target}' is also selected as a parameter.\n"
                 f"Do you want to keep it as a parameter as well?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if resp == QMessageBox.StandardButton.No:
-                params = [p for p in params if p != target]
+                params = [p for p in params if p not in targets]
 
 
         # Build param_types for checked params
@@ -616,7 +681,7 @@ class _ExcelPreviewDialog(QDialog):
             txt = combo.currentText().lower()
             param_types[name] = "categorical" if txt.startswith("cat") else "discrete"
 
-        self.confirmed.emit(params, target, param_types)
+        self.confirmed.emit(params, targets, param_types)
         self.accept()
 
     def _on_type_changed(self, name: str, text: str):
@@ -640,17 +705,17 @@ class ExcelInputPanel(QWidget):
     fileLoaded(str, pd.DataFrame):
         Emitted after Excel is loaded successfully.
     selectionConfirmed(dict):
-        Emitted with a dict {'file_path', 'param_columns', 'target_column'}.
+        Emitted with a dict {'file_path', 'param_columns', 'target_columns'}.
     """
     fileLoaded = Signal(str, object)          # path, dataframe
-    selectionConfirmed = Signal(dict)         # {'file_path', 'param_columns', 'target_column'}
+    selectionConfirmed = Signal(dict)         # {'file_path', 'param_columns', 'target_columns'}
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._df: Optional[pd.DataFrame] = None
         self._file_path: Optional[str] = None
         self._param_cols: List[str] = []
-        self._target_col: Optional[str] = None
+        self._target_cols: List[str] = []
         self._param_types: Dict[str, str] = {}
 
         self._build_ui()
@@ -758,7 +823,7 @@ class ExcelInputPanel(QWidget):
             self._apply_cached_settings(settings)
             self._on_mapping_confirmed(
                 self._param_cols,
-                self._target_col,
+                self._target_cols,
                 self._param_types if self._param_types else {}
             )
 
@@ -776,23 +841,23 @@ class ExcelInputPanel(QWidget):
 
         dlg = _ExcelPreviewDialog(self._df, self,
                                     initial_params=self._param_cols,
-                                    initial_target=self._target_col,
+                                    initial_target=self._target_cols,
                                     initial_types=dict(self._param_types)
         )
 
         dlg.confirmed.connect(self._on_mapping_confirmed)
         dlg.exec()
 
-    def _on_mapping_confirmed(self, param_cols: List[str], target_col: str, param_types: Dict[str, str]):
+    def _on_mapping_confirmed(self, param_cols: List[str], target_cols: List[str], param_types: Dict[str, str]):
         self._param_cols = list(param_cols)
-        self._target_col = target_col
+        self._target_cols = list(target_cols)
         self._param_types = dict(param_types or {})
 
         # Update summary
         fname = os.path.basename(self._file_path) if self._file_path else "(unsaved)"
         txt = (
             f"<b>File:</b> {fname}<br>"
-            f"<b>Target:</b> {self._target_col}<br>"
+            f"<b>Targets:</b> {', '.join(self._target_cols)}<br>"
             f"<b>Parameters:</b> {', '.join(self._param_cols)}"
         )
         self.summary_lbl.setText(txt)
@@ -801,28 +866,28 @@ class ExcelInputPanel(QWidget):
         payload = {
             "file_path": self._file_path,
             "param_columns": self._param_cols,
-            "target_column": self._target_col,
+            "target_columns": self._target_cols,
             "param_types_config": self._param_types,
         }
         self.selectionConfirmed.emit(payload)
 
     # --------------------- Public getters ------------------- #
     def has_valid_selection(self) -> bool:
-        return bool(self._file_path and self._df is not None and self._target_col and self._param_cols)
+        return bool(self._file_path and self._df is not None and self._target_cols and self._param_cols)
 
 
     def _apply_cached_settings(self, settings: dict):
         param_cols = settings.get("param_columns", [])
-        target_col = settings.get("target_column")
+        target_cols = settings.get("target_columns", [])
         param_types = settings.get("parameter_types", {})
 
         # Restore selected parameter columns
         if isinstance(param_cols, list) and all(isinstance(c, str) for c in param_cols):
             self._param_cols = param_cols
 
-        # Restore target column
-        if isinstance(target_col, str):
-            self._target_col = target_col
+        # Restore selected target column
+        if isinstance(target_cols, list) and all(isinstance(c, str) for c in target_cols):
+            self._target_cols = target_cols
 
         print('GET CACHE BEFORE:', param_types)
         # Restore parameter types
@@ -837,7 +902,7 @@ class ExcelInputPanel(QWidget):
         return {
             "file_path": self._file_path,
             "param_columns": list(self._param_cols),
-            "target_column": self._target_col,
+            "target_columns": list(self._target_cols),
             "param_types_config": dict(self._param_types),  # NEW
             "dataframe": self._df,  # included for convenience
         }

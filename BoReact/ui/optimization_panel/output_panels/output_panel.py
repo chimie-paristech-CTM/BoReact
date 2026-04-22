@@ -87,7 +87,7 @@ class OutputPanel(QWidget):
         """
         self._results = results or {}
         meta = self._results.get("meta", {}) or {}
-        self._target_name = str(meta.get("target", "Target"))
+        self._target_name = meta.get("target", "Target")
         self._historical_data_df = meta.get("historical_data", None)
 
         # Show widgets now
@@ -99,7 +99,7 @@ class OutputPanel(QWidget):
 
         # 1) Convergence
         conv = self._results.get("convergence", {}) or {}
-        objective = self._results.get("objective", "maximize")
+        objective = self._results.get("objective", None)
         self.conv_widget.set_data(conv, target_name=self._target_name, historical_data_df=self._historical_data_df, objective=objective)
 
         # 2) Acquisition summaries (keep it textual for now)

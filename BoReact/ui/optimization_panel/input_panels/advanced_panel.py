@@ -25,7 +25,7 @@ class AdvancedPanel(QWidget):
     """
     Panel for advanced Bayesian Optimization settings:
     - Batch size (int)
-    - Objective: maximize or minimize
+    - Recommender: Random, Bayesian, LHS
     """
 
     settingsChanged = Signal(dict)
@@ -73,17 +73,18 @@ class AdvancedPanel(QWidget):
         row1.addWidget(self.batch_spin)
         vbox.addLayout(row1)
 
-        # Objective (maximize / minimize)
+        # Recommender selection (Random / Bayesian / LHS)
         row2 = QHBoxLayout()
-        row2.addWidget(QLabel("Objective:"))
-        self.obj_combo = QComboBox()
-        view = QListView()
-        view.setMouseTracking(True)     # enable hover tracking
-        self.obj_combo.setView(view)
-        self.obj_combo.addItems(["Maximize", "Minimize"])
-        self.obj_combo.currentIndexChanged.connect(self._emit_settings)
+        row2.addWidget(QLabel("Recommender:"))
 
-        self.obj_combo.setStyleSheet(f"""
+        self.recommender_combo = QComboBox()
+        view2 = QListView()
+        view2.setMouseTracking(True)
+        self.recommender_combo.setView(view2)
+        self.recommender_combo.addItems(["Random", "Bayesian", "LHS"])
+        self.recommender_combo.currentIndexChanged.connect(self._emit_settings)
+
+        self.recommender_combo.setStyleSheet(f"""
             QComboBox {{
                 border: 1px solid {GRID_COLOR};
                 border-radius: 4px;
@@ -108,24 +109,8 @@ class AdvancedPanel(QWidget):
             }}
         """)
 
-        row2.addWidget(self.obj_combo)
-
-        # Recommender selection (Random / Bayesian / LHS)
-        row3 = QHBoxLayout()
-        row3.addWidget(QLabel("Recommender:"))
-
-        self.recommender_combo = QComboBox()
-        view2 = QListView()
-        view2.setMouseTracking(True)
-        self.recommender_combo.setView(view2)
-        self.recommender_combo.addItems(["Random", "Bayesian", "LHS"])
-        self.recommender_combo.currentIndexChanged.connect(self._emit_settings)
-
-        self.recommender_combo.setStyleSheet(self.obj_combo.styleSheet())
-
-        row3.addWidget(self.recommender_combo)
-        vbox.addLayout(row3)
-
+        row2.addWidget(self.recommender_combo)
+        vbox.addLayout(row2)
 
         vbox.addLayout(row2)
 
@@ -135,7 +120,6 @@ class AdvancedPanel(QWidget):
     def _emit_settings(self):
         settings = {
             "batch_size": self.batch_spin.value(),
-            "objective": self.obj_combo.currentText().lower(),
             "recommender": self.recommender_combo.currentText().lower(),
         }
         self.settingsChanged.emit(settings)
@@ -144,23 +128,17 @@ class AdvancedPanel(QWidget):
     def get_settings(self) -> dict:
         return {
             "batch_size": self.batch_spin.value(),
-            "objective": self.obj_combo.currentText().lower(),
             "recommender": self.recommender_combo.currentText().lower(),
         }
 
     def reset(self):
         self.batch_spin.setValue(1)
-        self.obj_combo.setCurrentIndex(0)
         self.recommender_combo.setCurrentIndex(1)
 
     # in AdvancedPanel
     def load_settings(self, settings: dict):
         if "batch_size" in settings:
             self.batch_spin.setValue(settings["batch_size"])
-        if "objective" in settings:
-            idx = self.obj_combo.findText(settings["objective"].capitalize())
-            if idx >= 0:
-                self.obj_combo.setCurrentIndex(idx)
         if "recommender" in settings:
             idx = self.recommender_combo.findText(settings["recommender"].capitalize())
             if idx >= 0:

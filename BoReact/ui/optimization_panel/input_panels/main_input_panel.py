@@ -10,6 +10,7 @@ from typing import Optional, Dict, List
 
 from BoReact.ui.optimization_panel.input_panels.excel_input_panel import ExcelInputPanel  # uses your existing widget  :contentReference[oaicite:0]{index=0}
 from BoReact.ui.optimization_panel.input_panels.param_panel import BayesianParamPanel
+from BoReact.ui.optimization_panel.input_panels.target_panel import TargetParamPanel
 from BoReact.ui.optimization_panel.input_panels.advanced_panel import AdvancedPanel
 from BoReact.utils import file_key
 from BoReact.ui.optimization_panel.input_panels import utils
@@ -22,6 +23,7 @@ class MainInputPanel(QWidget):
       1) ExcelInputPanel (load + preview + select columns)
       2) Parameters & Bounds (placeholder for future BayesianParamPanel)
       3) Objective & Strategy (placeholder)
+      4) Target settings (Objective per each target)
 
     Signals:
       - excelConfigured(dict): relays ExcelInputPanel.selectionConfirmed payload.
@@ -61,6 +63,12 @@ class MainInputPanel(QWidget):
         self._advanced = AdvancedPanel(self)
         root.addWidget(self._advanced)
 
+        # 4) Target setting (dynamic)
+        self._targets = TargetParamPanel(self)
+        self._targets.spaceEdited.connect(self.spaceEdited.emit)
+        self._targets.validityChanged.connect(self._emit_inputs_ready)
+        root.addWidget(self._targets)
+
         root.addStretch(1)
 
     def _on_excel_configured(self, payload: Dict):
@@ -69,6 +77,7 @@ class MainInputPanel(QWidget):
 
         # Build rows from selected parameter names; suggest bounds from the DF
         param_names: List[str] = payload.get("param_columns", []) or []
+        target_names: List[str] = payload.get("target_columns", []) or []
         param_types: Dict[str, str] = payload.get("param_types_config") or {
             name: "discrete" for name in param_names
         }
@@ -81,16 +90,19 @@ class MainInputPanel(QWidget):
         if settings:
             print(f'Params={param_names}, loaded={settings.get("param_columns", [])}')
             print(f'param_types={param_types}, loaded={settings.get("parameter_types", {})}')
+            print(f'targets={target_names}, loaded={settings.get("target_columns", [])}')
 
 
-        if settings and settings.get("param_columns", []) == param_names and settings.get("parameter_types", {}) == param_types:
+        if settings and settings.get("param_columns", []) == param_names and settings.get("parameter_types", {}) == param_types and settings.get("target_columns", []) == target_names:
             print('LOAD SETTINGS')
             # apply cached param space if available
             self._params.load_settings(settings)
             self._advanced.load_settings(settings)
+            self._targets.load_settings(settings)   
         else:
             # pass param_types for fresh configuration
             self._params.set_parameters(param_names, df=df, param_types=param_types)
+            self._targets.set_targets(target_names)
 
         self._emit_inputs_ready()
 
@@ -110,17 +122,19 @@ class MainInputPanel(QWidget):
     
     def selected_advanced(self) -> Dict[str, object]:
         return self._advanced.get_settings() if self._advanced else {}
+    
+    def selected_targets_objectives(self) -> Dict[str, object]:
+        return self._targets.get_objectives() if self._targets else {}
 
     def save_current_settings(self, filepath: str):
         print(f"SAVE SETTINGS F={filepath}, DICT={self.selected_param_space()}")
         cfg = {
             "param_columns": self.selected_excel_config().get("param_columns"),
             "parameter_types": self.selected_excel_config().get("param_types_config"),
-            "target_column": self.selected_excel_config().get("target_column"),
             "param_space": self.selected_param_space(),
             "batch_size": self.selected_advanced().get("batch_size"),
-            "objective": self.selected_advanced().get("objective"),
             "recommender": self.selected_advanced().get("recommender"),
+            "targets_objectives": self.selected_targets_objectives(),
         }
         print("Saving settings file to cache:", filepath)
         print("key:", file_key(filepath))

@@ -49,7 +49,7 @@ class ConvergenceResult(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._last_data: Optional[Dict[str, List[float]]] = None
-        self._target_name = "Target"
+        self._target_name = ["Target"]
         self._build_ui()
 
     # ───────────────────────── UI ───────────────────────── #
@@ -103,15 +103,18 @@ class ConvergenceResult(QWidget):
 
     
     # ─────────────────────── Public API ─────────────────── #
-    def set_data(self, convergence: Dict[str, object], target_name: str = "Target", historical_data_df: pd.DataFrame =None, objective='maximize'):
+    def set_data(self, convergence: Dict[str, object], target_name: List[str] = ["Target"], historical_data_df: pd.DataFrame =None, objective={"Target": 'maximize'}):
         """
         Plot convergence from the provided dictionary.
         """
         self._last_data = convergence or {}
-        self._target_name = target_name or "Target"
+        self._target_name = target_name or ["Target"]
         self._historical_data_df = historical_data_df
         self._objective = objective
-        self._plot()
+        if len(self._target_name) == 1:
+            self._plot()
+        else:
+            self._plot_pareto()
 
     def reset(self):
         """
@@ -138,8 +141,13 @@ class ConvergenceResult(QWidget):
 
         # Ticks & labels
         ax.tick_params(axis="both", labelsize=9, colors="#333", length=4, width=0.8)
-        ax.set_xlabel("Iteration", fontsize=10, color="#333")
-        ax.set_ylabel(self._target_name, fontsize=10, color="#333")
+        if len(self._target_name) == 1:
+            ax.set_xlabel("Iteration", fontsize=10, color="#333")
+            ax.set_ylabel(self._target_name[0], fontsize=10, color="#333")
+        else:
+            ax.set_xlabel(self._target_name[0], fontsize=10, color='#333')
+            ax.set_ylabel(self._target_name[1], fontsize=10, color="#333")
+        
 
     def _draw_empty(self, message: str = None):
         """Draws an empty state (either placeholder text or minimal axes)."""
@@ -174,13 +182,11 @@ class ConvergenceResult(QWidget):
         self.stats_lbl.setVisible(True)
         self.save_btn.setVisible(True)
 
-
-
         data = self._last_data or {}
         it = data.get("iter", [])
         y = data.get("y", [])
         best = data.get("best_so_far", [])
-        df = self._historical_data_df[[c for c in self._historical_data_df.columns if c != self._target_name]] if self._historical_data_df is not None else None
+        df = self._historical_data_df[[c for c in self._historical_data_df.columns if c != self._target_name[0]]] if self._historical_data_df is not None else None
 
         self.ax.clear()
         self._style_axes()
@@ -211,7 +217,7 @@ class ConvergenceResult(QWidget):
             y_arr = np.asarray(y, dtype=float)
 
             # Select best index based on objective
-            if str(self._objective).lower() == "minimize":
+            if str(self._objective[self._target_name[0]]).lower() == "minimize":
                 i_best = int(np.argmin(y_arr))
             else:
                 i_best = int(np.argmax(y_arr))
@@ -308,3 +314,106 @@ class ConvergenceResult(QWidget):
             elif vis:
                 self._hover_annot.set_visible(False)
                 self.canvas.draw_idle()
+    
+    def _plot_pareto(self):
+        self.stats_lbl.setVisible(True)
+        self.save_btn.setVisible(True)
+
+        data = self._last_data or {}
+        iter = data.get("iter", [])
+        y0 = data.get("target_1", [])
+        y1 = data.get("target_2", [])
+        df_target = data.get("target_values", [])
+        df = self._historical_data_df[[c for c in self._historical_data_df.columns if c != self._target_name[0]]] if self._historical_data_df is not None else None
+        
+        self.ax.clear()
+        self._style_axes()
+
+        if not y0 or not y1:
+            self._draw_empty("Not sufficient observations for statistics")
+            return
+
+        all_y0 = df_target[self._target_name[0]]
+        all_y1 = df_target[self._target_name[1]]
+
+        sorted_pairs = sorted(zip(y0, y1), key=lambda p: p[0])
+        y0_sorted, y1_sorted = zip(*sorted_pairs) if sorted_pairs else ([], [])
+
+        # Pareto line (primary darker)
+        self.ax.plot(
+            y0_sorted, y1_sorted,
+            color=PRIMARY_LIGHT, linewidth=2.2, alpha=0.95,
+            label="Pareto Front", zorder=2
+        )
+
+        # Scatter plot
+        sc = self.ax.scatter(all_y0, all_y1, s=28, alpha=0.9, zorder=3,
+                            facecolors=SECONDARY, edgecolors="white", linewidths=0.6,
+                            picker=5)
+        
+        # Pareto points on top, highlighted
+        self.ax.scatter(y0, y1, s=55, alpha=0.95, zorder=4,
+                facecolors=PRIMARY_LIGHT, edgecolors="white", linewidths=0.8,
+                label="Pareto Points")
+
+        # Save scatter + data for hover
+        self._scatter = sc
+        self._scatter_data = {"all_y0": all_y0, "all_y1": all_y1, "df": df, "iter": iter}
+
+        # Init annotation (hidden by default)
+        if not hasattr(self, "_hover_annot"):
+            self._hover_annot = self.ax.annotate(
+                "", xy=(0, 0), xytext=(7, 7), textcoords="offset points",
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#888", lw=0.4, alpha=0.85),
+                fontsize=7, color="#111"
+            )
+            self._hover_annot.set_visible(False)
+
+        # Connect hover event once
+        if not hasattr(self, "_hover_cid"):
+            self._hover_cid = self.canvas.mpl_connect("motion_notify_event", self._on_hover_pareto)
+
+        # Legend (minimal)
+        leg = self.ax.legend(loc="upper left", fontsize=9, frameon=True)
+        leg.get_frame().set_alpha(0.85)
+        leg.get_frame().set_edgecolor(SPINE_COLOR)
+
+        # Nice limits
+        self.ax.set_xlim(min(all_y0) - 0.5, max(all_y0) + 0.5)
+        try:
+            y_min = min(all_y1)
+            y_max = max(all_y1)
+            pad = max(1e-6, 0.05 * (y_max - y_min))
+            self.ax.set_ylim(y_min - pad, y_max + pad)
+        except Exception:
+            pass
+
+        self.canvas.draw_idle()
+
+    def _on_hover_pareto(self, event):
+        """Show tooltip with parameter settings when hovering over scatter points."""
+        vis = self._hover_annot.get_visible()
+        if event.inaxes == self.ax and self._scatter is not None:
+            cont, ind = self._scatter.contains(event)
+            if cont:
+                idx = ind["ind"][0]
+                it = self._scatter_data["iter"][idx]
+                y0 = self._scatter_data["all_y0"][idx]
+                y1 = self._scatter_data["all_y1"][idx]
+
+                # Extract parameters from df row (if available)
+                df = self._scatter_data.get("df")
+                params_txt = ""
+                if df is not None and idx < len(df):
+                    row = df.iloc[idx].to_dict()
+                    params_txt = "\n".join([f"{k}={v}" for k, v in row.items() if k not in [self._target_name[0], self._target_name[1]]])
+
+                text = f"Iter {it} {self._target_name[0]}={y0:.2f} {self._target_name[1]}={y1:.2f}\n{params_txt}"
+                self._hover_annot.xy = (event.xdata, event.ydata)
+                self._hover_annot.set_text(text)
+                self._hover_annot.set_visible(True)
+                self.canvas.draw_idle()
+            elif vis:
+                self._hover_annot.set_visible(False)
+                self.canvas.draw_idle()
+    
