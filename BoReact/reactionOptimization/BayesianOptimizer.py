@@ -11,9 +11,6 @@ from baybe.recommenders import (
     TwoPhaseMetaRecommender,
 )
 from baybe.insights.shap import SHAPInsight
-from baybe.kernels import ScaleKernel, MaternKernel
-from baybe.priors.basic import GammaPrior
-
 
 import os
 import operator
@@ -27,8 +24,8 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from baybe import Campaign
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
+from BoReact.reactionOptimization.factories import AdaptiveKernelFactory, ObjectiveFactory
 import logging
-import math
 
 
 logger = logging.getLogger(__name__)
@@ -114,7 +111,6 @@ class BayesianOptimizer:
         # Numerical Discrete parameters
         self._numeric_params = set(self.opt_params) - self._categorical_params
 
-
         # Keep list with target appended (handy for slicing)
         self.opt_params_with_target = list(self.opt_params) + self.target_names
 
@@ -124,52 +120,16 @@ class BayesianOptimizer:
         print("THE SEARCH SPACE OBJECT:")
         print(self.searchspace)
         print(f"Length of target objectives: {len(self.target_objectives.keys())}")
-
-        if not self.multi_BO: 
-            objective_opt = self.target_objectives[self.target_names[0]]
-            # Define objective
-            if objective_opt.lower() == "minimize":
-                self.objective = SingleTargetObjective(target=NumericalTarget(name=self.target_names[0], mode="MIN"))
-            else:
-                self.objective = SingleTargetObjective(target=NumericalTarget(name=self.target_names[0], mode="MAX"))
-        else:   
-            targets = [] 
-            for target in self.target_objectives.keys():
-                    if self.target_objectives[target].lower() == "minimize":
-                        targets.append(NumericalTarget(name=target, minimize=True))
-                    else:
-                        targets.append(NumericalTarget(name=target, minimize=False))
-            self.objective = ParetoObjective(targets=targets)
-            
         
-        # Set up kernel with adaptive hyperprior
-        feat_dim = len(self.searchspace.comp_rep_columns)
-        print(f"Dimensionality of the search space: {feat_dim}")
-        x = math.sqrt(feat_dim)
-        l_mean = 0.4 * x + 4.0
-
-        lengthscale_prior = GammaPrior(2.0*l_mean, 2.0)
-        lengthscale_initial_value = l_mean
-        outputscale_prior = GammaPrior(1.0*l_mean, 1.0)
-        outputscale_initial_value = l_mean
-
-        kernel_adaptive =  ScaleKernel(
-            MaternKernel(
-                nu=2.5,
-                lengthscale_prior=lengthscale_prior,
-                lengthscale_initial_value=lengthscale_initial_value,
-            ),
-            outputscale_prior=outputscale_prior,
-            outputscale_initial_value=outputscale_initial_value,
-        )
+        # Set up your objective and acquisition
+        objective_factory = ObjectiveFactory(target_objectives=self.target_objectives)
+        self.objective =objective_factory.return_objective()
+        self.acquisition = objective_factory.return_acquisition_function()
 
         # Set up your surrogate and acquisition
-        self.surrogate  = GaussianProcessSurrogate(kernel_or_factory=kernel_adaptive)
-
-        if self.multi_BO:
-            self.acquisition = qLogNParEGO()
-        else:
-            self.acquisition = qLogExpectedImprovement()
+        self.surrogate  = GaussianProcessSurrogate(
+            kernel_or_factory=AdaptiveKernelFactory()
+            )
 
         # Initialize Bayesian Optimization recommender
         self.recommender = BotorchRecommender(surrogate_model=self.surrogate, acquisition_function=self.acquisition)
