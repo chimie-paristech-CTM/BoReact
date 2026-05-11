@@ -34,6 +34,7 @@ class BayesianParamPanel(QWidget):
 
     Discrete parameters: grid with [Parameter] [Min] [Max] [Step]
     Categorical parameters: collapsible sections with value rows.
+    Molecular parameters: collapsible sections with value rows.
 
     Public:
       - has_valid_space() -> bool
@@ -51,6 +52,7 @@ class BayesianParamPanel(QWidget):
         self._user_values: Dict[str, Tuple[float, float, float]] = {}
         # For categorical params: name -> struct with content layout, add row, etc.
         self._cat_rows: Dict[str, Dict[str, object]] = {}
+        self._mol_rows: Dict[str, Dict[str, object]] = {}
         self._param_types: Dict[str, str] = {}
         self._build_ui()
 
@@ -99,6 +101,16 @@ class BayesianParamPanel(QWidget):
         self.cat_layout.setSpacing(3)
         v.addLayout(self.cat_layout)
 
+        # --- Molecular parameters section (below categorical vars) ---
+        self.mol_label = QLabel("Molecular parameters")
+        self.mol_label.setStyleSheet("font-size:10px; color:#444; font-weight:600;")
+        self.mol_label.setVisible(False)
+        v.addWidget(self.mol_label)
+
+        self.mol_layout = QVBoxLayout()
+        self.mol_layout.setSpacing(3)
+        v.addLayout(self.mol_layout)
+
         root.addWidget(self.box)
         root.addStretch(1)
 
@@ -123,6 +135,15 @@ class BayesianParamPanel(QWidget):
         self._cat_rows.clear()
         self.cat_label.setVisible(False)
 
+        # clear molecular layout
+        while self.mol_layout.count():
+            item = self.mol_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.setParent(None)
+        self._mol_rows.clear()
+        self.mol_label.setVisible(False)
+
     def set_parameters(
         self,
         params: List[str],
@@ -134,9 +155,10 @@ class BayesianParamPanel(QWidget):
 
         self._param_types = param_types or {p: "discrete" for p in params}
 
-        numeric_params = [p for p in params if self._param_types.get(p, "discrete") != "categorical"]
+        numeric_params = [p for p in params if self._param_types.get(p, "discrete") == "discrete"]
         cat_params = [p for p in params if self._param_types.get(p, "discrete") == "categorical"]
-
+        mol_params = [p for p in params if self._param_types.get(p, "discrete") == "molecular"]
+        
         # --- discrete / numeric parameters ---
         for i, p in enumerate(numeric_params, start=1):
             name_lbl = QLabel(p)
@@ -184,11 +206,27 @@ class BayesianParamPanel(QWidget):
                     values = []
 
             self._build_categorical_param(name, values)
+        
+        # --- molecular section ---
+        if mol_params:
+            self.mol_label.setVisible(True)
+
+        for name in mol_params:
+            values: List[str] = []
+            if df is not None and name in df.columns:
+                try:
+                    series = df[name].dropna().unique().tolist()
+                    values = [str(v) for v in series]
+                except Exception:
+                    values = []
+
+            # For now, we can use the same UI as categorical params, since they also have a list of values.
+            self._build_categorical_param(name, values, is_molecular=True)
 
         self._emit_validity_and_space()
 
     # ── categorical helpers ────────────────────────────────
-    def _build_categorical_param(self, name: str, values: List[str]):
+    def _build_categorical_param(self, name: str, values: List[str], is_molecular: bool = False):
         """
         Create the collapsible UI for a categorical parameter:
           - header row with toggle
@@ -291,13 +329,22 @@ class BayesianParamPanel(QWidget):
 
         add_edit.returnPressed.connect(_on_add_value)
 
-        self._cat_rows[name] = {
-            "container": container,
-            "toggle": toggle_btn,
-            "content_layout": content_layout,
-            "add_row": add_row_widget,
-            "add_edit": add_edit,
-        }
+        if is_molecular:
+            self._mol_rows[name] = {
+                "container": container,
+                "toggle": toggle_btn,
+                "content_layout": content_layout,
+                "add_row": add_row_widget,
+                "add_edit": add_edit,
+            }
+        else:
+            self._cat_rows[name] = {
+                "container": container,
+                "toggle": toggle_btn,
+                "content_layout": content_layout,
+                "add_row": add_row_widget,
+                "add_edit": add_edit,
+            }
 
     def _create_cat_value_row(
         self,
@@ -501,6 +548,17 @@ class BayesianParamPanel(QWidget):
                 out[name] = entries
         return out
 
+    def get_molecular_space(self) -> Dict[str, List[tuple[str, bool]]]:
+        """Return possible values for each molecular parameter as (value, active) pairs."""
+        out: Dict[str, List[tuple[str, bool]]] = {}
+        for name, info in self._mol_rows.items():
+            layout = info.get("content_layout")
+            add_row = info.get("add_row")
+            if isinstance(layout, QVBoxLayout) and isinstance(add_row, QWidget):
+                entries = self._collect_categorical_values_from_layout(layout, add_row)
+                out[name] = entries
+        return out
+
     def get_space(self) -> Dict[str, Dict]:
         """
         Combined discrete + categorical space:
@@ -525,10 +583,12 @@ class BayesianParamPanel(QWidget):
             }
 
         out_categorical = self.get_categorical_space()
+        out_molecular = self.get_molecular_space()
 
         return {
             "discrete": out_discrete,
-            "categorical": out_categorical
+            "categorical": out_categorical,
+            "molecular": out_molecular
         }
 
     def load_settings(self, settings: dict):
@@ -542,6 +602,7 @@ class BayesianParamPanel(QWidget):
 
         discrete_space = space.get("discrete", {})
         categorical_space = space.get("categorical", {})
+        molecular_space = space.get("molecular", {})
 
         self._snapshot_user_values()
         self.clear()
@@ -590,5 +651,19 @@ class BayesianParamPanel(QWidget):
                 else:
                     vals.append((str(entry), True))
             self._build_categorical_param(name, vals)
+        
+        # --- Rebuild molecular section ---
+        if molecular_space:
+            self.mol_label.setVisible(True)
+
+        for name, values in molecular_space.items():
+            # values can be ["A","B"] (old cache) or [("A", True), ("B", False)]
+            vals: List[tuple[str, bool]] = []
+            for entry in values:
+                if isinstance(entry, (tuple, list)) and len(entry) >= 2:
+                    vals.append((str(entry[0]), bool(entry[1])))
+                else:
+                    vals.append((str(entry), True))
+            self._build_categorical_param(name, vals, is_molecular=True)
 
         self._emit_validity_and_space()

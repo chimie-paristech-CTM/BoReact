@@ -1,5 +1,6 @@
 import math
-from typing import Dict, Optional
+from typing import Dict, Optional, List, Set
+import numpy as np
 
 from baybe.surrogates.gaussian_process.kernel_factory import KernelFactory
 from baybe.kernels import ScaleKernel, MaternKernel, RBFKernel
@@ -7,6 +8,9 @@ from baybe.priors.basic import GammaPrior
 from baybe.objectives import SingleTargetObjective, ParetoObjective
 from baybe.targets import NumericalTarget
 from baybe.acquisition import qLogExpectedImprovement, qLogNParEGO
+from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter
+
+from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType
 
 
 # Empirically fitted linear model: l_mean = SLOPE * sqrt(n_dim) + INTERCEPT
@@ -57,7 +61,6 @@ class AdaptiveKernelFactory(KernelFactory):
             outputscale_initial_value=outputscale_initial_value,
         )
 
-    
 class ObjectiveFactory:
 
     """
@@ -102,5 +105,167 @@ class ObjectiveFactory:
     def _to_minimize(direction: str) -> bool:
         return direction.lower() == "minimize"
     
+class ParameterFactory:
+    """
+    Builds and categorises BayBE parameter objects from raw OptParam descriptors.
+
+    Attributes
+    ----------
+    opt_params : List[str]
+        Ordered list of active parameter names.
+    opt_params_with_target : List[str]
+        ``opt_params`` extended with the target column names.
+    """
+
+    def __init__(self, parameters: List) -> None:
+        self._parameters: List       = parameters
+
+        self._param_vars:   List                  = []
+        self._param_values: Dict[str, np.ndarray] = {}
+        self._opt_params:    List[str]              = []
+
+        for opt_param in self._parameters:
+            param_obj, vals = self._build_parameter(opt_param)
+            if param_obj is None:
+                continue
+
+            self._param_vars.append(param_obj)
+            self._param_values[opt_param.param_name] = vals
+            self._opt_params.append(opt_param.param_name)
+
+        self._categorical_params: Set[str] = self._collect_categorical()
+        self._molecular_params: Set[str] = self._collect_molecular()
+        self._numeric_params:     Set[str] = set(self._opt_params) - self._categorical_params - self._molecular_params
+
+    # ------------------------------------------------------------------
+    # Public helpers
+    # ------------------------------------------------------------------
+
+    @property
+    def param_vars(self) -> List:
+        """BayBE parameter objects in insertion order."""
+        return self._param_vars
+
+    @property
+    def param_values(self) -> Dict[str, np.ndarray]:
+        """Mapping from parameter name → discrete value grid."""
+        return self._param_values
+
+    @property
+    def categorical_params(self) -> Set[str]:
+        """Names of parameters encoded as CategoricalParameter."""
+        return self._categorical_params
     
+    @property
+    def molecular_params(self) -> Set[str]:
+        """Names of parameters encoded as SubstanceParameter."""
+        return self._molecular_params
+
+    @property
+    def numeric_params(self) -> Set[str]:
+        """Names of parameters treated as numerical discrete grids."""
+        return self._numeric_params
+    
+    @property
+    def opt_params(self) -> List[str]:
+        """Ordered list of active parameter names."""
+        return self._opt_params   
+
+    # ------------------------------------------------------------------
+    # Private builders
+    # ------------------------------------------------------------------
+
+    def _build_parameter(self, opt_param) -> tuple:
+        """
+        Dispatch to the correct builder based on ``opt_param.param_type``.
+
+        Returns
+        -------
+        (param_obj, vals) or (None, None) if the parameter should be skipped.
+        """
+        if not opt_param.values:
+            return None, None
+
+        builders = {
+            ParameterType.MOLECULAR:   self._build_molecular,
+            ParameterType.CATEGORICAL: self._build_categorical,
+            ParameterType.DISCRETE:    self._build_discrete,
+        }
+
+        builder = builders.get(opt_param.param_type)
+        if builder is None:
+            raise ValueError(
+                f"Unsupported parameter type '{opt_param.param_type}' "
+                f"for parameter '{opt_param.param_name}'."
+            )
+
+        return builder(opt_param)
+
+    def _build_molecular(self, opt_param) -> tuple:
+        vals = np.array(opt_param.values, dtype=object)
+        data = {
+            val : val for i, val in enumerate(vals)
+            }
+        param_obj = SubstanceParameter(
+            opt_param.param_name,
+            data=data,
+            encoding="MORDRED",
+            decorrelate=0.7,
+        )
+        return param_obj, vals
+
+    def _build_categorical(self, opt_param) -> tuple:
+        vals_raw = opt_param.values
+        try:
+            vals_num = [float(v) for v in vals_raw]
+            numeric = True
+        except (ValueError, TypeError):
+            numeric = False
+
+        if numeric:
+            vals = np.array(vals_num, dtype=float)
+            param_obj = NumericalDiscreteParameter(
+                opt_param.param_name,
+                values=list(vals),
+            )
+        else:
+            vals = np.array(vals_raw, dtype=object)
+            param_obj = CategoricalParameter(
+                opt_param.param_name,
+                values=list(vals),
+                encoding=CategoricalEncoding.OHE,
+                active_values=opt_param.active,
+            )
+
+        return param_obj, vals
+
+    def _build_discrete(self, opt_param) -> tuple:
+        pmin, pmax, step = tuple(opt_param.values)
+        vals = np.arange(pmin, pmax + 1e-12, step)
+        vals = np.unique(np.round(vals.astype(float), 12))
+        param_obj = NumericalDiscreteParameter(
+            opt_param.param_name,
+            values=list(vals),
+            tolerance=float(step) / 10.0,
+        )
+        return param_obj, vals
+
+    # ------------------------------------------------------------------
+    # Private helpers
+    # ------------------------------------------------------------------
+
+    def _collect_categorical(self) -> Set[str]:
+        return {
+            opt_param.param_name
+            for opt_param, var in zip(self._parameters, self._param_vars)
+            if isinstance(var, CategoricalParameter)
+        }
+    
+    def _collect_molecular(self) -> Set[str]:
+        return {
+            opt_param.param_name
+            for opt_param, var in zip(self._parameters, self._param_vars)
+            if isinstance(var, SubstanceParameter)
+        }
+
 

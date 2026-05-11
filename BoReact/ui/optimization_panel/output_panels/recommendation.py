@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Dict, List
+from typing import Dict, List, Union
 
 from BoReact.ui.qt import (
     QWidget, QVBoxLayout, QHBoxLayout,
@@ -196,7 +196,7 @@ class RecommendationPanel(QWidget):
 
     def _build_page_for_rec(self, rec: Dict[str, object]) -> QWidget:
         """Create one stacked page with KPI cards for a single recommendation."""
-        params: Dict[str, float] = rec.get("params", {}) or {}
+        params: Dict[str, Union[float, str]] = rec.get("params", {}) or {}
         mean = rec.get("pred_mean", [0.0])
         std = rec.get("pred_std", [0.0])
         ci = rec.get("ci95", [(mean[0] - 1.96 * std[0], mean[0] + 1.96 * std[0])])

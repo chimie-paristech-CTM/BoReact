@@ -287,13 +287,21 @@ class BayesianOptPanel(QWidget):
         parameter_optimization = [OptimizationParameter(param_name=p, param_type=ParameterType.DISCRETE, values=[v["min"], v["max"], v["step"]])  \
                                   for p, v in discrete_params_dict.items()]
         
-        # Convert nested catgeroical values
+        # Convert nested categorical values
         cat_params_dict = space_dict.get('categorical', {})
         parameter_optimization_cat = [OptimizationParameter(param_name=p, param_type=ParameterType.CATEGORICAL, values=[val for (val,act) in v],  \
                                                             active=[val for (val,act) in v if act])
                                     for p, v in cat_params_dict.items()]
         
         parameter_optimization.extend(parameter_optimization_cat)
+        
+        # Convert nested molecular values
+        mol_params_dict = space_dict.get('molecular', {})
+        parameter_optimization_mol = [OptimizationParameter(param_name=p, param_type=ParameterType.MOLECULAR, values=[val for (val,act) in v],  \
+                                                            active=[val for (val,act) in v if act])
+                                    for p, v in mol_params_dict.items()]
+        
+        parameter_optimization.extend(parameter_optimization_mol)
 
 
         batch_size = advanced_cfg.get("batch_size", 1)
@@ -363,7 +371,7 @@ class BayesianOptPanel(QWidget):
         # condition = (#rows < 2 × #parameters) AND recommender == BAYESIAN
         # -------------------------------------------------------------
         n_rows = len(df_in)
-        n_params = len(parameter_optimization)  # includes discrete & categorical (as you constructed)
+        n_params = len(parameter_optimization)  # includes discrete, categorical & molecular (as you constructed)
 
         if recommender == recommenderBO.BAYESIAN and n_rows < max(2 * n_params, 4):
             msg = QMessageBox(self)

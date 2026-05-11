@@ -5,6 +5,7 @@ from enum import Enum
 class ParameterType(Enum):
     DISCRETE = 0
     CATEGORICAL = 1
+    MOLECULAR = 2
 
 @dataclass
 class OptimizationParameter:
