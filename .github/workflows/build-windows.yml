@@ -1,0 +1,58 @@
+name: Build Windows Executable
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+env:
+  APP_VERSION: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Build executable
+        run: |
+          uv run python -m PyInstaller --onefile --console --noconfirm `
+            --add-data "BoReact/ui/icons;BoReact/ui/icons" `
+            --icon=BoReact/ui/icons/app.ico `
+            --name=BoReact `
+            BoReact/ui/main_window.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoReact-windows
+          path: dist/BoReact.exe
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: "v${{ env.APP_VERSION }}"
+          body: |
+            Release v${{ env.APP_VERSION }} — built from commit ${{ github.sha }}.
+          files: dist/BoReact.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
