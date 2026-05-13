@@ -96,9 +96,9 @@ class BayesianOptimizer:
             try:
                 df_in = pd.read_excel(experimental_data)
                 cols = [c for c in self.opt_params_with_target if c in df_in.columns]
-                print(cols)
+                
                 df_in = df_in[cols].dropna(how="any")
-                print(df_in)
+               
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
@@ -417,7 +417,7 @@ class BayesianOptimizer:
         df = self.experimental_opt_df
 
         searchspace_values_df = self.searchspace.discrete.exp_rep
-
+        
         if df.empty and not next_re:
             return {"x": [], "y": [], "c": []}
         
@@ -449,14 +449,10 @@ class BayesianOptimizer:
             if name not in df_all.columns:
                 continue
 
-            # For now, ignore projection
-            if name in self._molecular_params:
-                continue
-
             col = df_all[name]
             col_exp = searchspace_values_df[name]
 
-            if name in self._categorical_params:
+            if name in self._categorical_params or name in self._molecular_params:
                 # Target encoding: mean yield of category (using real-data only!)
                 if n_real > 0:
                     enc_map = df.groupby(name)[target_name].transform("mean").to_dict()
@@ -508,7 +504,7 @@ class BayesianOptimizer:
                 name = param_obj.param_name
                 if name not in df.columns:
                     continue
-                if name in self._categorical_params:
+                if name in self._categorical_params or name in self._molecular_params:
                     j += 1
                     continue
                 # Bounds

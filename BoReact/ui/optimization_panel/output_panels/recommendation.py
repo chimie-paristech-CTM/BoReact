@@ -99,7 +99,6 @@ class RecommendationPanel(QWidget):
         self._exp_data = experimental_data # save path or DataFrame reference
         self._already_saved = False
 
-
         self._recs = results.get("next_recommendation", []) or []
         meta = results.get("meta", {}) or {}
         self._target_name = str(meta.get("target", "Target"))
