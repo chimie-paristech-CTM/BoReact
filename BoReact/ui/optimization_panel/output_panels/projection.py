@@ -122,15 +122,15 @@ class Projection2D(QWidget):
             self._objective = "maximize" 
         else:
             self._objective = self._objective.get(self._target_names[0], "maximize")
-            
+
         # Populate combo from target names
-        items = self._target_names
-        
+        items = self._target_names if cov else []
+
         self.target_combo.blockSignals(True)
         self.target_combo.clear()
         self.target_combo.addItems(items)
         self.target_combo.blockSignals(False)
-
+        
         # Default selection
         self._current = items[0] if items else None
         if self._current:

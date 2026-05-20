@@ -101,18 +101,23 @@ class OutputPanel(QWidget):
         conv = self._results.get("convergence", {}) or {}
         objective = self._results.get("objective", None)
         self.conv_widget.set_data(conv, target_name=self._target_name, historical_data_df=self._historical_data_df, objective=objective)
+        print('Convergence Panel done')
 
         # 2) Acquisition summaries (keep it textual for now)
         self.acq_widget.run(results)
+        print('Acquisition Panel done')
 
         # 3) Importance summary
         self.imp_widget.run(results)
+        print('Importance Panel done')
 
         # 4) Coverage summary
         self.cov_widget.run(results)
+        print('Coverage Panel done')
 
         # 5) Recommendation
         self.rec_box.run(results, experimental_data=experimental_data)
+        print('Recommendation Panel done')
 
     def reset(self):
         """
