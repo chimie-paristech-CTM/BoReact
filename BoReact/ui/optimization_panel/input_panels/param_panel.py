@@ -305,7 +305,10 @@ class BayesianParamPanel(QWidget):
 
         content.setVisible(False)
         container_layout.addWidget(content)
-        self.cat_layout.addWidget(container)
+        if is_molecular:
+            self.mol_layout.addWidget(container)
+        else:
+            self.cat_layout.addWidget(container)
 
         # Connect toggle
         def _toggle(checked: bool, btn=toggle_btn, content_widget=content):

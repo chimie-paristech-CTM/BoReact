@@ -7,7 +7,7 @@ from baybe.kernels import ScaleKernel, MaternKernel, RBFKernel
 from baybe.priors.basic import GammaPrior
 from baybe.objectives import SingleTargetObjective, ParetoObjective
 from baybe.targets import NumericalTarget
-from baybe.acquisition import qLogExpectedImprovement, qLogNParEGO
+from baybe.acquisition import qLogExpectedImprovement, qLogNoisyExpectedHypervolumeImprovement
 from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter
 
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType
@@ -86,7 +86,7 @@ class ObjectiveFactory:
         return self._multi_objective() if self._is_multi else self._single_objective()
     
     def return_acquisition_function(self):
-        return qLogNParEGO() if self._is_multi else qLogExpectedImprovement()
+        return qLogNoisyExpectedHypervolumeImprovement() if self._is_multi else qLogExpectedImprovement()
 
     def _single_objective(self) -> SingleTargetObjective:
         name, direction = next(iter(self.target_objectives.items()))
