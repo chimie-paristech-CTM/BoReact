@@ -11,7 +11,7 @@ from baybe.acquisition import qLogExpectedImprovement, qLogNParEGO
 from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter
 
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType
-
+from BoReact.reactionOptimization.molecular_encodings.implementations import get_encoding
 
 # Empirically fitted linear model: l_mean = SLOPE * sqrt(n_dim) + INTERCEPT
 _LENGTHSCALE_SLOPE     = 0.4
@@ -203,15 +203,15 @@ class ParameterFactory:
 
     def _build_molecular(self, opt_param) -> tuple:
         vals = np.array(opt_param.values, dtype=object)
-        data = {
-            val : val for i, val in enumerate(vals)
-            }
-        param_obj = SubstanceParameter(
-            opt_param.param_name,
-            data=data,
-            encoding="MORDRED",
-            decorrelate=0.7,
+    
+        # Get the appropriate encoding (simple, no if-else)
+        encoding = get_encoding(
+            opt_param.encoding_name,
+            **(opt_param.encoding_kwargs or {})
         )
+    
+        # Build parameter using the encoding
+        param_obj = encoding.build_parameter(opt_param.param_name, vals)
         return param_obj, vals
 
     def _build_categorical(self, opt_param) -> tuple:

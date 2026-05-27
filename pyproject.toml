@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "appdirs>=1.4.4",
     "baybe>=0.14.3",
+    "chemprop>=2.2.0",
     "matplotlib>=3.10.8",
     "openpyxl>=3.1.5",
     "pillow>=12.1.1",
@@ -16,7 +17,11 @@ dependencies = [
     "pyside6>=6.10.2",
     "requests>=2.32.5",
     "shap>=0.49.1",
-    "scikit-fingerprints>=1.5.0"
+    "scikit-fingerprints>=1.5.0",
+    "transformers>=5.9.0",
+    "accelerate",
+    "sentencepiece",
+    "protobuf"
 ]
 
 [tool.uv]
@@ -33,3 +38,6 @@ packages = ["BoReact"]
 dev = [
     "pyinstaller==6.19.*",
 ]
+
+[project.urls]
+Repository = "https://github.com/chimie-paristech-CTM/BoReact"
