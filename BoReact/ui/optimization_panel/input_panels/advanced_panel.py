@@ -1,9 +1,13 @@
 # BoReact/ui/bayesian_panel/input_panels/advanced_panel.py
 from BoReact.ui.qt import (
-    QWidget, QVBoxLayout, QGroupBox, QLabel,
-    QSpinBox, QHBoxLayout, QComboBox, QListView
+    QWidget, QVBoxLayout, QGroupBox, QLabel, QPushButton,
+    QSpinBox, QHBoxLayout, QComboBox, QListView, QFrame,
+    QDialog, QListWidget, QTreeWidget, QTreeWidget,
+    QHeaderView, QTreeWidgetItem, QMessageBox, QSizePolicy
 )
-from BoReact.ui.qt import Signal
+from BoReact.ui.qt import Signal, Qt
+
+from typing import List, Optional, Dict
 
 
 # Palette (primary: deep violet/blue, secondary: teal) + subtle variants
@@ -26,12 +30,25 @@ class AdvancedPanel(QWidget):
     Panel for advanced Bayesian Optimization settings:
     - Batch size (int)
     - Recommender: Random, Bayesian, LHS
+
+    Signals
+    -------
+    settingsChanged(dict):
+        Emitted with a dict {'batch_size', 'recommender'}
+    selectionConfirmed(dict):
+        Emitted with a dict {'enc_types', 'acq_funcs'}.
     """
 
     settingsChanged = Signal(dict)
+    selectionConfirmed = Signal(dict)  
 
     def __init__(self, parent=None):
         super().__init__(parent)
+
+        self._mol_params: List[str] = []
+        self._enc_types: Dict[str, str] = {}
+        self._acq_funcs: List[str] = []
+
         self._build_ui()
 
     def _build_ui(self):
@@ -112,7 +129,35 @@ class AdvancedPanel(QWidget):
         row2.addWidget(self.recommender_combo)
         vbox.addLayout(row2)
 
-        vbox.addLayout(row2)
+        #Advance bottom
+        btn_settings = QPushButton("More")
+        btn_settings.setStyleSheet(f"""
+            QPushButton {{
+                padding: 4px 10px;
+                border-radius: 6px;
+                background: {PRIMARY_LIGHT};
+                font-size: 10px;
+            }}
+            QPushButton:hover {{
+                background: {PRIMARY_BEST};
+            }}
+        """)
+
+        btn_settings.clicked.connect(self._on_setting_map)
+        btn_settings.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        btn_settings.setFixedWidth(88)
+        btn_settings.setMinimumWidth(0)
+        self.btn_settings = btn_settings
+
+        vbox.addWidget(btn_settings)
+
+        # Summary label – hidden until the dialog has been confirmed at least once
+        self.summary_lbl = QLabel()
+        self.summary_lbl.setWordWrap(True)
+        self.summary_lbl.setVisible(False)
+        vbox.addWidget(self.summary_lbl)
+
+        #vbox.addLayout(row2)
 
         root.addWidget(box)
         root.addStretch(1)
@@ -129,6 +174,8 @@ class AdvancedPanel(QWidget):
         return {
             "batch_size": self.batch_spin.value(),
             "recommender": self.recommender_combo.currentText().lower(),
+            "enc_types": self._enc_types,
+            "acq_func": self._acq_funcs[0],
         }
 
     def reset(self):
@@ -136,6 +183,13 @@ class AdvancedPanel(QWidget):
         self.recommender_combo.setCurrentIndex(1)
 
     # in AdvancedPanel
+
+    def set_encoders(self, param_types: Optional[Dict[str, str]] = None):
+
+        self._mol_params = list(param_name for param_name in param_types.keys() if param_types[param_name] == "molecular")
+        self._enc_types = {k: v for k, v in self._enc_types.items() if k in self._mol_params}
+        self.btn_settings.setEnabled(bool(self._mol_params))
+
     def load_settings(self, settings: dict):
         if "batch_size" in settings:
             self.batch_spin.setValue(settings["batch_size"])
@@ -143,3 +197,481 @@ class AdvancedPanel(QWidget):
             idx = self.recommender_combo.findText(settings["recommender"].capitalize())
             if idx >= 0:
                 self.recommender_combo.setCurrentIndex(idx)
+    
+    def _on_setting_map(self):
+
+        dlg = _AdvancedSettingDialog(
+            parent=self,
+            mol_params=self._mol_params,
+            initial_enc_types=self._enc_types,
+            initial_acq_funcs=self._acq_funcs
+        )
+
+        dlg.confirmed.connect(self._on_mapping_confirmed)
+        dlg.exec()
+    
+    def _on_mapping_confirmed(self, enc_types: Dict[str, str] ,acq_funcs: List[str]):
+        # enc_types  : {mol_param_name -> encoder_name}, e.g. {"Solvent": "T5", "Substance": "MORDRED"}
+
+        self._enc_types = dict(enc_types or {})
+        self._acq_funcs = list(acq_funcs)
+
+        # Update summary label so the user can see the current choices at a glance
+        enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"
+        acq_summary = ", ".join(self._acq_funcs) or "—"
+        txt = (
+            f"<b>Encoders:</b> {enc_summary}<br>"
+            f"<b>Acquisition function:</b> {acq_summary}"
+        )
+        self.summary_lbl.setText(txt)
+        self.summary_lbl.setVisible(True)
+
+
+        payload = {
+            "enc_types": self._enc_types,
+            "acq_funcs": self._acq_funcs,
+        }
+        self.selectionConfirmed.emit(payload)
+
+# ------------------------------ #
+# Modal dialog : encoder + acq-function picker
+# ------------------------------ #
+class _AdvancedSettingDialog(QDialog):
+    """
+    Auxiliary dialog for advanced encoder / acquisition-function settings.
+
+    Inputs
+    ------
+    
+
+    Output  (via ``confirmed`` signal)
+    ------
+    enc_types  : Dict[str, str]  –  {mol_param_name: encoder_name}
+    acq_funcs  : List[str]       –  selected acquisition function names
+    """
+
+    # ------------------------------------------------------------------ #
+    # Predefined lists – add / remove entries here as the back-end grows  #
+    # ------------------------------------------------------------------ #
+    ENCODER_TYPES: List[str] = ["MORDRED", "T5", "CHEMBERTA", "CHEMELEON"]
+    ACQ_FUNCTIONS: List[str] = ["EI", "UCB", "PI"]          
+
+
+    confirmed = Signal(dict, list)  # (encoder_types, acq_func)
+
+    def __init__(
+        self, 
+        parent: QWidget | None = None,
+        mol_params: Optional[List[str]] = None,
+        initial_enc_types: Optional[Dict[str, str]] = None,
+        initial_acq_funcs: Optional[List[str]] = None,):
+        
+        super().__init__(parent)
+        self.setWindowTitle("Encoder & Acquisition Settings")
+        self.setModal(True)
+        self._mol_params = set(mol_params or [])
+        self._initial_enc_types = dict(initial_enc_types or {})
+        self._initial_acq_funcs = list(initial_acq_funcs or [])
+        self._type_combos: Dict[str, QComboBox] = {}
+        self._encoder_type_map = dict(self._initial_enc_types)  # name -> "T5" / "MORDRED" ...
+
+        self._build_ui()
+
+    def _build_ui(self):
+        self.setStyleSheet(f"""
+            QDialog {{
+                background: #FFFFFF;
+            }}
+            QLabel {{
+                color: #222;
+                font-size: 12px;
+            }}
+            QComboBox {{
+                padding: 6px 10px;
+                border: 1px solid {GRID_COLOR};
+                border-radius: 6px;
+                background: #FAFAFA;
+                font-size: 12px;
+            }}
+            QComboBox::drop-down {{
+                border: none;
+            }}
+            QComboBox::down-arrow {{
+                image: url(:/qt-project.org/styles/commonstyle/images/arrow-down-16.png);
+                width: 12px;
+                height: 12px;
+            }}
+            QListWidget {{
+                border: none;
+                font-size: 11px;
+            }}
+            QPushButton {{
+                background-color: {SECONDARY};
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-weight: bold;
+                color: #000;
+            }}
+            QPushButton:hover {{
+                background-color: {SECONDARY_DARK};
+            }}
+            /* Sleek scrollbars */
+            QScrollBar:vertical {{
+                border: none;
+                background: #F5F5F5;
+                width: 8px;
+                margin: 0px;
+                border-radius: 4px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {PRIMARY_LIGHT};
+                min-height: 30px;
+                border-radius: 4px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {PRIMARY};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
+
+        # Mapping frame
+        map_box = QFrame()
+        map_box.setObjectName("sectionFrame")
+        map_box.setStyleSheet(f"""
+            QFrame#sectionFrame {{
+                border: 1px solid {GRID_COLOR};
+                border-radius: 8px;
+                background: #FFFFFF;
+            }}
+        """)
+        mv = QHBoxLayout(map_box)
+        mv.setSpacing(20)
+
+        left = QVBoxLayout()
+        lbl_params = QLabel("Molecular Parameters:")
+        lbl_params.setStyleSheet("font-weight:bold;")
+        self.params_list = QListWidget()
+
+        # Make the list feel a bit nicer
+        self.params_list.setMouseTracking(True)  # enables :hover updates
+        self.params_list.setAlternatingRowColors(False)
+        self.params_list.setSpacing(2)           # space between rows (optional)
+
+        # Modern checkbox indicator styling for QListWidget items
+        self.params_list.setStyleSheet(f"""
+            QListView {{
+                background: #FFFFFF;
+                outline: 0;
+                font-size: 13px;
+            }}
+            QListView::item {{
+                padding: 6px 8px;                /* comfy click target */
+                color: #222;
+            }}
+            QListView::item:selected {{
+                background: #F5F7FF;             /* subtle selection bg */
+                color: #111;
+            }}
+
+            QListView::indicator {{
+                width: 10px; height: 10px;
+                border: 2px solid #00F9CC;       /* SECONDARY */
+                border-radius: 3px;
+                background: transparent;
+                margin-right: 8px;               /* gap from text */
+                margin-left: 4px;                /* small left inset */
+            }}
+            QListView::indicator:hover {{
+                border-color: #00CAA1;           /* SECONDARY_DARK */
+            }}
+            QListView::indicator:checked {{
+                background: #00F9CC;             /* fill when checked */
+                border-color: #00F9CC;
+            }}
+        """)
+
+        lbl_params = QLabel("Molecular Parameters:")
+        lbl_params.setStyleSheet("font-weight:bold;")
+
+        self.params_tree = QTreeWidget()
+
+        # Hide header row
+        self.params_tree.setHeaderHidden(True)
+
+        self.params_tree.setStyleSheet(f"""
+            QTreeWidget {{
+                background: #FFFFFF;
+                border: 0px solid {GRID_COLOR};
+                border-radius: 6px;
+                font-size: 12px;
+                outline: none;
+            }}
+
+            /* --- Header --- */
+            QHeaderView::section {{
+                background: #F8F8F8;
+                color: #333;
+                padding: 6px 8px;
+                font-weight: bold;
+                border: none;
+                border-right: 1px solid {SPINE_COLOR};
+            }}
+            QHeaderView::section:last {{
+                border-right: none;
+            }}
+
+            /* --- Rows --- */
+            QTreeView::item {{
+                height: 26px;
+                padding: 4px 6px;
+                border: none;
+            }}
+
+            QTreeView::item:hover {{
+                background: #F5F5F5;
+                border-radius: 4px;
+            }}
+
+            QTreeView::item:selected {{
+                background: {SECONDARY_LIGHT};
+                color: #000;
+                border-radius: 4px;
+            }}
+
+            /* --- Checkbox indicator (modern, flat, sleek) --- */
+            QTreeView::indicator {{
+                width: 14px;
+                height: 14px;
+            }}
+
+            QTreeView::indicator:unchecked {{
+                border: 2px solid {SECONDARY};
+                border-radius: 4px;
+                background: transparent;
+            }}
+
+            QTreeView::indicator:unchecked:hover {{
+                border-color: {SECONDARY_DARK};
+            }}
+
+            QTreeView::indicator:checked {{
+                border: 2px solid {SECONDARY};
+                background: {SECONDARY};
+                border-radius: 4px;
+            }}
+
+            QTreeView::indicator:checked:hover {{
+                background: {SECONDARY_DARK};
+                border-color: {SECONDARY_DARK};
+            }}
+
+            /* --- Remove ugly dotted lines / focus rect --- */
+            QTreeView::branch {{
+                background: transparent;
+            }}
+            QTreeView::branch::line {{
+                background: transparent;
+            }}
+            QTreeView::branch::closed,
+            QTreeView::branch::open {{
+                image: none;
+            }}
+        """)
+
+
+        self.params_tree.setColumnCount(2)
+        self.params_tree.setHeaderLabels(["", ""])
+        self.params_tree.header().setStretchLastSection(False)
+        self.params_tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.params_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.params_tree.header().resizeSection(1, 180)   # example: 180px
+        self.params_tree.header().setStyleSheet("border: none;")
+        left.addWidget(lbl_params)
+        left.addWidget(self.params_tree)
+
+        print(f'INITIAL ENCODER TYPES: {self._initial_enc_types}')
+        # Add rows
+        self._tree_items = {}
+
+        for col in self._mol_params:
+            item = QTreeWidgetItem(self.params_tree)
+            item.setText(0, col)  # column name
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
+
+            # create type selector
+            combo = QComboBox()
+
+            combo.setStyleSheet(f"""
+                    QComboBox {{
+                        border: none;
+                        background: transparent;
+                        padding: 2px 6px;
+                        font-size: 12px;
+                        color: #222;
+                    }}
+                    QComboBox:hover {{
+                        background: #F5F5F5;
+                        border-radius: 4px;
+                    }}
+                    QComboBox::drop-down {{
+                        border: none;
+                        width: 14px;
+                    }}
+                    QComboBox::down-arrow {{
+                        image: url(:/qt-project.org/styles/commonstyle/images/arrow-down-16.png);
+                        width: 10px;
+                        height: 10px;
+                        padding-right: 2px;
+                    }}
+
+                    /* Popup */
+                    QComboBox QAbstractItemView {{
+                        border: 1px solid {GRID_COLOR};
+                        background: white;
+                        selection-background-color: {PRIMARY_LIGHT};
+                        outline: none;
+                    }}
+                    QComboBox QAbstractItemView::item {{
+                        padding: 4px 6px;
+                    }}
+                    QComboBox QAbstractItemView::item:hover {{
+                        background: #F0F0F0;
+                    }}
+            """)
+
+            combo.addItems(self.ENCODER_TYPES)
+            prev = self._initial_enc_types.get(col, "T5")
+            combo.setCurrentText(prev if prev in self.ENCODER_TYPES else "T5")
+
+            self.params_tree.setItemWidget(item, 1, combo)
+
+            combo.currentTextChanged.connect(lambda txt, n=col: self._on_type_changed(n, txt))
+
+            self._tree_items[col] = (item, combo)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.VLine)
+        sep.setStyleSheet(f"color:{GRID_COLOR};")
+
+        right = QVBoxLayout()
+        lbl_target = QLabel("Acquisition function:")
+        lbl_target.setStyleSheet("font-weight:bold;")
+        
+        self.acq_combo = QComboBox()
+        acq_view = QListView()
+        acq_view.setMouseTracking(True)
+        self.acq_combo.setView(acq_view)
+        self.acq_combo.addItems(self.ACQ_FUNCTIONS)
+
+        # Restore previous choice; default to the first entry
+        prev_acq = self._initial_acq_funcs[0] if self._initial_acq_funcs else self.ACQ_FUNCTIONS[0]
+        if prev_acq in self.ACQ_FUNCTIONS:
+            self.acq_combo.setCurrentText(prev_acq)
+
+        self.acq_combo.setStyleSheet(f"""
+            QComboBox {{
+                border: 1px solid {GRID_COLOR};
+                border-radius: 4px;
+                padding: 4px 8px;
+                background: #FFFFFF;
+                font-size: 12px;
+            }}
+            QComboBox::drop-down {{
+                border: none;
+                width: 18px;
+                background: {SECONDARY};
+            }}
+            QComboBox::down-arrow {{
+                image: url(:/qt-project.org/styles/commonstyle/images/arrow-down-16.png);
+                width: 10px;
+                height: 10px;
+            }}
+            QComboBox QAbstractItemView {{
+                border: 1px solid {GRID_COLOR};
+                background: #FFFFFF;
+                selection-background-color: {SECONDARY_LIGHT};
+                outline: none;
+            }}
+            QComboBox QAbstractItemView::item {{
+                padding: 4px 8px;
+            }}
+            QComboBox QAbstractItemView::item:hover {{
+                background: #F0F0F0;
+            }}
+        """)
+
+        right.addWidget(lbl_target)
+        right.addWidget(self.acq_combo)
+        right.addStretch(1)
+
+        mv.addLayout(left, 2)
+        mv.addWidget(sep)
+        mv.addLayout(right, 1)
+        layout.addWidget(map_box)
+
+        # Buttons
+        btn_box = QHBoxLayout()
+        btn_box.addStretch(1)
+        self.ok_btn = QPushButton("Confirm")
+        self.ok_btn.setStyleSheet(f"""
+            QPushButton {{
+                padding: 4px 10px;
+                border: 1px solid {SECONDARY};
+                border-radius: 6px;
+                background: {SECONDARY_LIGHT};
+                font-size: 12px;
+            }}
+            QPushButton:hover {{
+                background: #CCFFEE;
+                border: 1px solid {SECONDARY_DARK};
+            }}
+        """)
+        self.ok_btn.clicked.connect(self._on_accept)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setStyleSheet(f"""
+            QPushButton {{
+                padding: 4px 10px;
+                border: 1px solid {DARK_GRAY};
+                border-radius: 6px;
+                background: {GRID_COLOR};
+                font-size: 12px;    
+            }}
+            QPushButton:hover {{
+                background: {GRAY};
+                border: 1px solid {DARK_GRAY};
+            }}
+        """)
+
+        cancel_btn.clicked.connect(self.reject)
+
+        btn_box.addWidget(cancel_btn)
+        btn_box.addWidget(self.ok_btn)
+        layout.addLayout(btn_box)
+
+    def _on_accept(self):
+
+        enc_types = {param: combo.currentText() for param, (item, combo) in self._tree_items.items()}
+
+        # --- acquisition function: single selection from the combo ---
+        acq_funcs: List[str] = [self.acq_combo.currentText()]
+
+        #Placeholder for incorrect selection of acq function and amount of opt targets
+        if not acq_funcs:
+            QMessageBox.warning(self, "Missing selection",
+                                "Please select at least one acquisition function.")
+            return
+        
+        self.confirmed.emit(enc_types, acq_funcs)
+        self.accept()
+
+    def _on_type_changed(self, name, text):
+
+        t = (text or "").lower()
+        self._encoder_type_map[name] = t
+        

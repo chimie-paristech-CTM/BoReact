@@ -41,8 +41,9 @@ def main(
 
     # List of parameters in this optimization
     params = list(optimizer.opt_params)
-    num_params = list(optimizer._numeric_params)
-    cat_params = list(optimizer._categorical_params)
+    num_params = list(optimizer.numeric_params)
+    cat_params = list(optimizer.categorical_params)
+    mol_params = list(optimizer.molecular_params)
     target_names = list(optimizer.target_objectives.keys())
 
     # 2) Convergence (best-so-far curve + observed y)
@@ -75,6 +76,7 @@ def main(
       
     # 7) Next recommendation card(s)
     next_recommendation = optimizer.get_next_recommendation(batch_size=batch_size)
+    print(f"Next recommendation: {next_recommendation}")
 
     # 6) Get coverage with next points (2D projection of tried points) 
     if len(optimizer.experimental_opt_df.index) > 4:
@@ -91,9 +93,6 @@ def main(
 
     print(f"Got stats: acquisition_1d={acquisition_1d is not None}, importance={importance is not None}, coverage={coverage is not None}")
 
-
-    print(f"Next recommendation: {next_recommendation}")
-
     historical_data_df = optimizer.experimental_opt_df
 
     # 8) Bundle for the UI layer
@@ -105,5 +104,5 @@ def main(
         "coverage": coverage, 
         "next_recommendation": next_recommendation,
         "objective": target_objectives,
-        "meta": {"params": params, "num_params": num_params, "cat_params": cat_params, "target": optimizer.target_names, "historical_data": historical_data_df},
+        "meta": {"params": params, "num_params": num_params, "cat_params": cat_params, "mol_params": mol_params, "target": optimizer.target_names, "historical_data": historical_data_df},
     }

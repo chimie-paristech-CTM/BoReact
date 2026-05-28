@@ -264,9 +264,9 @@ class BayesianOptPanel(QWidget):
         # 1) Grab inputs from the left panel
         cfg = self.input_panel.selected_excel_config()   # {'file_path','param_columns','target_columns', 'dataframe'}
         space_dict = self.input_panel.selected_param_space()
-        advanced_cfg = self.input_panel.selected_advanced()  # {'batch_size': int, 'objective': str}
+        advanced_cfg = self.input_panel.selected_advanced()  # {'batch_size': int, 'objective': str, 'acq_funcs' : str, 'enc_types' : Dict[str, str]}
         target_objectives = self.input_panel.selected_targets_objectives()  # {'targets': {target_name: {"objective": "maximize"/"minimize"}}}
-
+        
         print('RUN EXCEL CONFIG:', cfg)
 
         if not cfg or not cfg.get("file_path") or not cfg.get("target_columns") or not space_dict:
@@ -276,6 +276,10 @@ class BayesianOptPanel(QWidget):
         
 
         target_name = cfg["target_columns"]
+
+        encoder_map = advanced_cfg.get("enc_types")
+        batch_size = advanced_cfg.get("batch_size", 1)
+        recommender = self.parse_recommender(advanced_cfg.get("recommender", "bayesian"))
 
         self.experimental_data = cfg["file_path"]
         df_in = pd.read_excel(self.experimental_data) # Input dataframe
@@ -287,18 +291,21 @@ class BayesianOptPanel(QWidget):
         parameter_optimization = [OptimizationParameter(param_name=p, param_type=ParameterType.DISCRETE, values=[v["min"], v["max"], v["step"]])  \
                                   for p, v in discrete_params_dict.items()]
         
-        # Convert nested catgeroical values
+        # Convert nested categorical values
         cat_params_dict = space_dict.get('categorical', {})
         parameter_optimization_cat = [OptimizationParameter(param_name=p, param_type=ParameterType.CATEGORICAL, values=[val for (val,act) in v],  \
                                                             active=[val for (val,act) in v if act])
                                     for p, v in cat_params_dict.items()]
         
         parameter_optimization.extend(parameter_optimization_cat)
-
-
-        batch_size = advanced_cfg.get("batch_size", 1)
-        recommender = self.parse_recommender(advanced_cfg.get("recommender", "bayesian"))
-
+        
+        # Convert nested molecular values
+        mol_params_dict = space_dict.get('molecular', {})
+        parameter_optimization_mol = [OptimizationParameter(param_name=p, param_type=ParameterType.MOLECULAR, values=[val for (val,act) in v],  \
+                                                            active=[val for (val,act) in v if act], encoder=encoder_map[p])
+                                    for p, v in mol_params_dict.items()]
+        
+        parameter_optimization.extend(parameter_optimization_mol)
 
         # -------------------------------------------------------------
         # ERROR: No target values available and Bayesian recommender is selected
@@ -363,7 +370,7 @@ class BayesianOptPanel(QWidget):
         # condition = (#rows < 2 × #parameters) AND recommender == BAYESIAN
         # -------------------------------------------------------------
         n_rows = len(df_in)
-        n_params = len(parameter_optimization)  # includes discrete & categorical (as you constructed)
+        n_params = len(parameter_optimization)  # includes discrete, categorical & molecular (as you constructed)
 
         if recommender == recommenderBO.BAYESIAN and n_rows < max(2 * n_params, 4):
             msg = QMessageBox(self)

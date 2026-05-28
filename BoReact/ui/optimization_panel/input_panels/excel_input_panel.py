@@ -9,7 +9,6 @@ from BoReact.ui.qt import (
 )
 from BoReact.ui.qt import QFont, QGuiApplication
 
-
 from typing import List, Optional, Dict
 import os
 
@@ -82,7 +81,7 @@ class _ExcelPreviewDialog(QDialog):
         self._initial_params = set(initial_params or [])
         self._initial_target = set(initial_target or [])
         self._initial_types = dict(initial_types) if initial_types else {}
-        self._param_type_map = dict(self._initial_types)  # name -> "discrete" / "categorical"
+        self._param_type_map = dict(self._initial_types)  # name -> "discrete" / "categorical" / "molecular"
         self._type_combos: Dict[str, QComboBox] = {}
 
         self._base_point_size = 11.0  # fallback if discovery fails
@@ -438,7 +437,7 @@ class _ExcelPreviewDialog(QDialog):
                     }}
             """)
 
-            combo.addItems(["Discrete", "Categorical"])
+            combo.addItems(["Discrete", "Categorical", "Molecular"])
 
             prev = self._initial_types.get(col, "discrete")
             combo.setCurrentText("Categorical" if prev.startswith("cat") else "Discrete")
@@ -679,14 +678,14 @@ class _ExcelPreviewDialog(QDialog):
         for name in params:
             _item, combo = self._tree_items[name]
             txt = combo.currentText().lower()
-            param_types[name] = "categorical" if txt.startswith("cat") else "discrete"
+            param_types[name] = txt
 
         self.confirmed.emit(params, targets, param_types)
         self.accept()
 
     def _on_type_changed(self, name: str, text: str):
         t = (text or "").lower()
-        self._param_type_map[name] = "categorical" if t.startswith("cat") else "discrete"
+        self._param_type_map[name] = t
 
 
 # ------------------------------ #

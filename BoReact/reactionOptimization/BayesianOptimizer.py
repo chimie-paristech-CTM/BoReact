@@ -24,7 +24,7 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from baybe import Campaign
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
-from BoReact.reactionOptimization.factories import AdaptiveKernelFactory, ObjectiveFactory
+from BoReact.reactionOptimization.factories import AdaptiveKernelFactory, ObjectiveFactory, ParameterFactory
 import logging
 
 
@@ -49,73 +49,19 @@ class BayesianOptimizer:
         self.target_names = list(target_objectives.keys())
         self.multi_BO = len(self.target_names) > 1
 
-
-        # 1) Build discrete parameter objects and remember their grids
-        self.opt_params: List[str] = []
-        self._param_vars: List = []
-        self._param_values: Dict[str, np.ndarray] = {}
-
+        # Set up parameter factory to build BayBE parameters and search space
+        param_factory = ParameterFactory(parameters=self._parameters)
+        self.numeric_params = param_factory.numeric_params
+        self.categorical_params = param_factory.categorical_params
+        self.molecular_params = param_factory.molecular_params
+        self.opt_params = param_factory.opt_params
+        self.param_values = param_factory.param_values
         
-        for opt_param in self._parameters:
-            if not opt_param.values:
-                continue
-                
-            if opt_param.param_type == ParameterType.CATEGORICAL:
-                vals_raw = opt_param.values
-                ative_vals = opt_param.active
-
-                # Try to convert to float
-                try:
-                    vals_num = [float(v) for v in vals_raw]
-                    numeric = True
-                except Exception:
-                    numeric = False
-
-                if numeric:
-                    # numeric categorical → treat as discrete numeric grid
-                    vals = np.array(vals_num, dtype=float)
-                    param_obj = NumericalDiscreteParameter(
-                        opt_param.param_name,
-                        values=list(vals)
-                    )
-                else:
-                    # real categorical
-                    vals = np.array(vals_raw,   dtype=object)
-                    param_obj = CategoricalParameter(
-                        opt_param.param_name,
-                        values=list(vals),
-                        encoding=CategoricalEncoding.OHE,
-                        active_values=ative_vals
-                    )
-
-            elif opt_param.param_type == ParameterType.DISCRETE:
-                pmin, pmax, step = tuple(opt_param.values)
-                vals = np.arange(pmin, pmax + 1e-12, step)  # include upper bound numerically
-                vals = np.unique(np.round(vals.astype(float), 12))
-                param_obj = NumericalDiscreteParameter(
-                    opt_param.param_name, values=list(vals), tolerance=float(step) / 10.0
-                )
-
-            self._param_vars.append(param_obj)
-            self._param_values[opt_param.param_name] = vals
-            self.opt_params.append(opt_param.param_name)
-
-        
-        # Categorical String parameters
-        self._categorical_params = {
-            p.param_name
-            for p, var in zip(self._parameters, self._param_vars)
-            if isinstance(var, CategoricalParameter)
-        }
-
-        # Numerical Discrete parameters
-        self._numeric_params = set(self.opt_params) - self._categorical_params
-
         # Keep list with target appended (handy for slicing)
-        self.opt_params_with_target = list(self.opt_params) + self.target_names
-
+        self.opt_params_with_target = self.opt_params + self.target_names
+        
         # Construct Search Space of optimization model
-        self.searchspace = SearchSpace.from_product(parameters=self._param_vars)
+        self.searchspace = SearchSpace.from_product(parameters=param_factory.param_vars)
 
         print("THE SEARCH SPACE OBJECT:")
         print(self.searchspace)
@@ -123,6 +69,7 @@ class BayesianOptimizer:
         
         # Set up your objective and acquisition
         objective_factory = ObjectiveFactory(target_objectives=self.target_objectives)
+        
         self.objective =objective_factory.return_objective()
         self.acquisition = objective_factory.return_acquisition_function()
 
@@ -149,7 +96,9 @@ class BayesianOptimizer:
             try:
                 df_in = pd.read_excel(experimental_data)
                 cols = [c for c in self.opt_params_with_target if c in df_in.columns]
+                
                 df_in = df_in[cols].dropna(how="any")
+               
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
@@ -206,7 +155,7 @@ class BayesianOptimizer:
             pd.DataFrame: DataFrame of LHS samples mapped to the discrete search space, with columns corresponding to optimization parameters.
         """
 
-        dims = len(self._param_values.keys())
+        dims = len(self.param_values.keys())
         # LHS sampler
         sampler = qmc.LatinHypercube(d=dims)
         lhs = sampler.random(n=n_samples)
@@ -215,7 +164,7 @@ class BayesianOptimizer:
         samples = []
         for row in lhs:
             point = {}
-            for i, (p, vals) in enumerate(self._param_values.items()):
+            for i, (p, vals) in enumerate(self.param_values.items()):
                 # scale row[i] ∈ [0,1] into index of vals
                 idx = int(np.floor(row[i] * len(vals)))
                 if idx == len(vals):  # edge case: row[i] == 1.0
@@ -261,8 +210,9 @@ class BayesianOptimizer:
         df = self.experimental_opt_df
         if df.empty:
             return None
-
+        
         objective_opt = self.target_objectives[self.target_names[0]]
+        
         if objective_opt.lower() == "minimize":
             i = df[self.target_names[0]].astype(float).idxmin()
         else:
@@ -336,8 +286,8 @@ class BayesianOptimizer:
         if best:
             return best["params"]
         fixed = {}
-        for p, vals in self._param_values.items():     
-            if p in self._categorical_params:
+        for p, vals in self.param_values.items():     
+            if p in self.categorical_params or p in self.molecular_params:
                 fixed[p] = vals[0]        # pick first category
             else:
                 fixed[p] = float(vals[len(vals) // 2])
@@ -346,13 +296,13 @@ class BayesianOptimizer:
 
     def _pool_from_slice_1d(self, param: str, fixed_at: Optional[Dict[str, float]] = None) -> pd.DataFrame:
 
-        if param in self._categorical_params:
+        if param in self.categorical_params or param in self.molecular_params:
             # no numeric slice possible → return empty df
             return pd.DataFrame()
                 
         fixed = fixed_at or self._default_fix_setting()
        
-        xs = self._param_values[param]
+        xs = self.param_values[param]
         rows = []
         for v in xs:
             r = {**fixed, param: float(v)}
@@ -368,7 +318,7 @@ class BayesianOptimizer:
         pool = self._pool_from_slice_1d(param, fixed_at)
         if pool.empty:
             return {"x": [], "acq": []}
-        if param in self._categorical_params:
+        if param in self.categorical_params or param in self.molecular_params:
             return {"x": [], "acq": []}   # cannot do 1D slice
 
         # Campaign.acquisition_values was added in v0.13.0
@@ -386,7 +336,7 @@ class BayesianOptimizer:
         pool = self._pool_from_slice_1d(param, fixed_at)
         if pool.empty:
             return {"x": [], "mean": [], "std": []}
-        if param in self._categorical_params:
+        if param in self.categorical_params:
             return {"x": [], "mean": [], "std": []}
 
         stats = self.campaign.posterior_stats(pool)
@@ -467,7 +417,7 @@ class BayesianOptimizer:
         df = self.experimental_opt_df
 
         searchspace_values_df = self.searchspace.discrete.exp_rep
-
+        
         if df.empty and not next_re:
             return {"x": [], "y": [], "c": []}
         
@@ -483,7 +433,6 @@ class BayesianOptimizer:
         else:
             df_all = df.copy()
         
-
         # Indices of real data vs. recommendations
         n_real = len(df)
         n_total = len(df_all)
@@ -503,7 +452,7 @@ class BayesianOptimizer:
             col = df_all[name]
             col_exp = searchspace_values_df[name]
 
-            if name in self._categorical_params:
+            if name in self.categorical_params or name in self.molecular_params:
                 # Target encoding: mean yield of category (using real-data only!)
                 if n_real > 0:
                     enc_map = df.groupby(name)[target_name].transform("mean").to_dict()
@@ -555,7 +504,7 @@ class BayesianOptimizer:
                 name = param_obj.param_name
                 if name not in df.columns:
                     continue
-                if name in self._categorical_params:
+                if name in self.categorical_params or name in self.molecular_params:
                     j += 1
                     continue
                 # Bounds
