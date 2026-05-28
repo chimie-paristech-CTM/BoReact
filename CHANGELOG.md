@@ -2,8 +2,8 @@
 
 ## v1.0.1
 ### 🚀 New Features
-- Molecular encoding (MORDRED)
-- Minor add in UI
+- Four molecular encoders now available: T5, Mordred, CheMeleon, ChemBERTa.
+- Placeholder panel for upcoming acquisition function selection and meta-transfer learning.
 
 ### 🐛 Bug Fixes
 - N/A
