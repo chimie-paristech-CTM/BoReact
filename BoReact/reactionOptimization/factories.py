@@ -265,7 +265,7 @@ class ParameterFactory:
         return {
             opt_param.param_name
             for opt_param, var in zip(self._parameters, self._param_vars)
-            if isinstance(var, SubstanceParameter)
+            if isinstance(var, (SubstanceParameter, CustomDiscreteParameter))
         }
 
 

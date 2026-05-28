@@ -51,11 +51,11 @@ class BayesianOptimizer:
 
         # Set up parameter factory to build BayBE parameters and search space
         param_factory = ParameterFactory(parameters=self._parameters)
-        self._numeric_params = param_factory.numeric_params
-        self._categorical_params = param_factory.categorical_params
-        self._molecular_params = param_factory.molecular_params
+        self.numeric_params = param_factory.numeric_params
+        self.categorical_params = param_factory.categorical_params
+        self.molecular_params = param_factory.molecular_params
         self.opt_params = param_factory.opt_params
-        self._param_values = param_factory.param_values
+        self.param_values = param_factory.param_values
         
         # Keep list with target appended (handy for slicing)
         self.opt_params_with_target = self.opt_params + self.target_names
@@ -155,7 +155,7 @@ class BayesianOptimizer:
             pd.DataFrame: DataFrame of LHS samples mapped to the discrete search space, with columns corresponding to optimization parameters.
         """
 
-        dims = len(self._param_values.keys())
+        dims = len(self.param_values.keys())
         # LHS sampler
         sampler = qmc.LatinHypercube(d=dims)
         lhs = sampler.random(n=n_samples)
@@ -164,7 +164,7 @@ class BayesianOptimizer:
         samples = []
         for row in lhs:
             point = {}
-            for i, (p, vals) in enumerate(self._param_values.items()):
+            for i, (p, vals) in enumerate(self.param_values.items()):
                 # scale row[i] ∈ [0,1] into index of vals
                 idx = int(np.floor(row[i] * len(vals)))
                 if idx == len(vals):  # edge case: row[i] == 1.0
@@ -286,8 +286,8 @@ class BayesianOptimizer:
         if best:
             return best["params"]
         fixed = {}
-        for p, vals in self._param_values.items():     
-            if p in self._categorical_params or p in self._molecular_params:
+        for p, vals in self.param_values.items():     
+            if p in self.categorical_params or p in self.molecular_params:
                 fixed[p] = vals[0]        # pick first category
             else:
                 fixed[p] = float(vals[len(vals) // 2])
@@ -296,13 +296,13 @@ class BayesianOptimizer:
 
     def _pool_from_slice_1d(self, param: str, fixed_at: Optional[Dict[str, float]] = None) -> pd.DataFrame:
 
-        if param in self._categorical_params or param in self._molecular_params:
+        if param in self.categorical_params or param in self.molecular_params:
             # no numeric slice possible → return empty df
             return pd.DataFrame()
                 
         fixed = fixed_at or self._default_fix_setting()
        
-        xs = self._param_values[param]
+        xs = self.param_values[param]
         rows = []
         for v in xs:
             r = {**fixed, param: float(v)}
@@ -318,7 +318,7 @@ class BayesianOptimizer:
         pool = self._pool_from_slice_1d(param, fixed_at)
         if pool.empty:
             return {"x": [], "acq": []}
-        if param in self._categorical_params or param in self._molecular_params:
+        if param in self.categorical_params or param in self.molecular_params:
             return {"x": [], "acq": []}   # cannot do 1D slice
 
         # Campaign.acquisition_values was added in v0.13.0
@@ -336,7 +336,7 @@ class BayesianOptimizer:
         pool = self._pool_from_slice_1d(param, fixed_at)
         if pool.empty:
             return {"x": [], "mean": [], "std": []}
-        if param in self._categorical_params:
+        if param in self.categorical_params:
             return {"x": [], "mean": [], "std": []}
 
         stats = self.campaign.posterior_stats(pool)
@@ -452,7 +452,7 @@ class BayesianOptimizer:
             col = df_all[name]
             col_exp = searchspace_values_df[name]
 
-            if name in self._categorical_params or name in self._molecular_params:
+            if name in self.categorical_params or name in self.molecular_params:
                 # Target encoding: mean yield of category (using real-data only!)
                 if n_real > 0:
                     enc_map = df.groupby(name)[target_name].transform("mean").to_dict()
@@ -504,7 +504,7 @@ class BayesianOptimizer:
                 name = param_obj.param_name
                 if name not in df.columns:
                     continue
-                if name in self._categorical_params or name in self._molecular_params:
+                if name in self.categorical_params or name in self.molecular_params:
                     j += 1
                     continue
                 # Bounds

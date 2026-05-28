@@ -41,9 +41,9 @@ def main(
 
     # List of parameters in this optimization
     params = list(optimizer.opt_params)
-    num_params = list(optimizer._numeric_params)
-    cat_params = list(optimizer._categorical_params)
-    mol_params = list(optimizer._molecular_params)
+    num_params = list(optimizer.numeric_params)
+    cat_params = list(optimizer.categorical_params)
+    mol_params = list(optimizer.molecular_params)
     target_names = list(optimizer.target_objectives.keys())
 
     # 2) Convergence (best-so-far curve + observed y)

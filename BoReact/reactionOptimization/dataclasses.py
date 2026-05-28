@@ -17,7 +17,7 @@ class OptimizationParameter:
     # Optional active values (only used for categorical params)
     active: Optional[List] = field(default=None)
 
-    encoding_name: str = field(default="CHEMELEON")
+    encoding_name: str = field(default="T5")
     encoding_kwargs: Optional[Dict] = field(default=None)
 
 
