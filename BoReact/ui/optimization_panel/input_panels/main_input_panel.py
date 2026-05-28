@@ -103,6 +103,7 @@ class MainInputPanel(QWidget):
             # pass param_types for fresh configuration
             self._params.set_parameters(param_names, df=df, param_types=param_types)
             self._targets.set_targets(target_names)
+            self._advanced.set_encoders(param_types)
 
         self._emit_inputs_ready()
 
@@ -135,6 +136,8 @@ class MainInputPanel(QWidget):
             "batch_size": self.selected_advanced().get("batch_size"),
             "recommender": self.selected_advanced().get("recommender"),
             "targets_objectives": self.selected_targets_objectives(),
+            "encoder_types": self.selected_advanced().get("enc_types"),
+            "acq_func": self.selected_advanced().get("acq_funcs")
         }
         print("Saving settings file to cache:", filepath)
         print("key:", file_key(filepath))

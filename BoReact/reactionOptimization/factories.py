@@ -206,8 +206,8 @@ class ParameterFactory:
     
         # Get the appropriate encoding (simple, no if-else)
         encoding = get_encoding(
-            opt_param.encoding_name,
-            **(opt_param.encoding_kwargs or {})
+            opt_param.encoder,
+            **(opt_param.encoder_kwargs or {})
         )
     
         # Build parameter using the encoding

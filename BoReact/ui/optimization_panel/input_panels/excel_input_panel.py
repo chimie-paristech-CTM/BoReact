@@ -9,7 +9,6 @@ from BoReact.ui.qt import (
 )
 from BoReact.ui.qt import QFont, QGuiApplication
 
-
 from typing import List, Optional, Dict
 import os
 

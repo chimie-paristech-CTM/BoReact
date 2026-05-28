@@ -17,11 +17,17 @@ class OptimizationParameter:
     # Optional active values (only used for categorical params)
     active: Optional[List] = field(default=None)
 
-    encoding_name: str = field(default="T5")
-    encoding_kwargs: Optional[Dict] = field(default=None)
+    encoder: str = field(default="T5")
+    encoder_kwargs: Optional[Dict] = field(default=None)
 
 
 class recommenderBO(Enum):
     RANDOM = 0
     BAYESIAN = 1
     LHS = 2
+
+class EncoderType(Enum):
+    MORDRED = 0
+    T5 = 1
+    CHEMBERTA = 2
+    CHAMELEON = 3
