@@ -264,7 +264,7 @@ class BayesianOptPanel(QWidget):
         # 1) Grab inputs from the left panel
         cfg = self.input_panel.selected_excel_config()   # {'file_path','param_columns','target_columns', 'dataframe'}
         space_dict = self.input_panel.selected_param_space()
-        advanced_cfg = self.input_panel.selected_advanced()  # {'batch_size': int, 'objective': str, 'acq_funcs' : str, 'enc_types' : Dict[str, str]}
+        advanced_cfg = self.input_panel.selected_advanced()  # {'batch_size': int, 'objective': str, 'acq_func' : str, 'enc_types' : Dict[str, str]}
         target_objectives = self.input_panel.selected_targets_objectives()  # {'targets': {target_name: {"objective": "maximize"/"minimize"}}}
         
         print('RUN EXCEL CONFIG:', cfg)
@@ -273,7 +273,6 @@ class BayesianOptPanel(QWidget):
             QMessageBox.warning(self, "Missing inputs",
                                 "Please select an Excel file, a target column, and set valid bounds/steps.")
             return
-        
 
         target_name = cfg["target_columns"]
 

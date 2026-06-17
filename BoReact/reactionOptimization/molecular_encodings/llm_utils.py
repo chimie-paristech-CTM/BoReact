@@ -11,6 +11,8 @@ import torch.nn.functional as F
 from tqdm import tqdm
 from functools import partial
 
+from BoReact.utils import resource_path
+
 def average_pool(last_hidden_states, attention_mask):
     last_hidden = last_hidden_states.masked_fill(
         ~attention_mask[..., None].bool(), 0.0
@@ -61,41 +63,45 @@ MODEL_CONFIGS = {
 }
 
 def get_model_and_tokenizer(model_name: str, device: str='cpu'):
+
+    cache_dir = resource_path("from_pretrained")
     # cache_dir="./from_pretrained", local_files_only=True
     tokenizer = AutoTokenizer.from_pretrained(
-        model_name, trust_remote_code=True, use_fast=False, cache_dir="./from_pretrained", local_files_only=False
+        model_name, trust_remote_code=True, use_fast=False, cache_dir=cache_dir, local_files_only=False
     )
     tokenizer.pad_token = tokenizer.pad_token or tokenizer.eos_token
 
     if model_config := MODEL_CONFIGS.get(model_name):
-        config = model_config.config_class.from_pretrained(model_name, cache_dir="./from_pretrained", local_files_only=False)
+        config = model_config.config_class.from_pretrained(model_name, cache_dir=cache_dir, local_files_only=False)
         setattr(config, model_config.dropout_field, 0)
         model = model_config.model_class.from_pretrained(
-            model_name, config=config, cache_dir="./from_pretrained", local_files_only=False
+            model_name, config=config, cache_dir=cache_dir, local_files_only=False
         ).to(device)
     else:
         model = AutoModel.from_pretrained(
-            model_name, device_map=device, trust_remote_code=True, cache_dir="./from_pretrained", local_files_only=False
+            model_name, device_map=device, trust_remote_code=True, cache_dir=cache_dir, local_files_only=False
         )
 
     return model, tokenizer
 
 def cache__get_model_and_tokenizer(model_name: str, device: str='cpu'):
+
+    cache_dir = resource_path("from_pretrained")
     # cache_dir="./from_pretrained", local_files_only=True
     tokenizer = AutoTokenizer.from_pretrained(
-        model_name, trust_remote_code=True, use_fast=False, cache_dir="./from_pretrained"
+        model_name, trust_remote_code=True, use_fast=False, cache_dir=cache_dir
     )
     tokenizer.pad_token = tokenizer.pad_token or tokenizer.eos_token
 
     if model_config := MODEL_CONFIGS.get(model_name):
-        config = model_config.config_class.from_pretrained(model_name, cache_dir="./from_pretrained")
+        config = model_config.config_class.from_pretrained(model_name, cache_dir=cache_dir)
         setattr(config, model_config.dropout_field, 0)
         model = model_config.model_class.from_pretrained(
-            model_name, config=config, cache_dir="./from_pretrained"
+            model_name, config=config, cache_dir=cache_dir
         ).to(device)
     else:
         model = AutoModel.from_pretrained(
-            model_name, device_map=device, trust_remote_code=True, cache_dir="./from_pretrained"
+            model_name, device_map=device, trust_remote_code=True, cache_dir=cache_dir
         )
 
     return model, tokenizer
