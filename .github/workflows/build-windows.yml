@@ -49,6 +49,7 @@ jobs:
             --add-data "BoReact/ui/icons;BoReact/ui/icons" `
             --icon=BoReact/ui/icons/app.ico `
             --name=BoReact `
+            --collect-data rdkit `
             BoReact/ui/main_window.py
 
       - name: Upload artifact
