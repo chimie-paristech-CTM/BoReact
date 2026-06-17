@@ -16,9 +16,14 @@ plots, parameter importance, and coverage projections).
 Core optimization engine built on **BayBE**.
 
 Features:
-- Discrete and categorical parameter support
+- Discrete, categorical and molecular parameter support
 - Gaussian Process surrogate model
-- qLogExpectedImprovement acquisition
+- Single and multi-target optimization
+- Multiple encoders for chemical species:
+  - CHEMBERTA
+  - T5
+  - CHEMPROP
+  - MORDRED
 - Multiple recommenders:
   - Bayesian Optimization
   - Latin Hypercube Sampling (LHS)
@@ -82,4 +87,4 @@ UI visualization.
 -   Initial exploration can be performed using LHS sampling.
 -   Bayesian recommendations require at least a few observed
     experiments.
--   All optimization parameters must be discrete or categorical.
+-   All optimization parameters must be discrete, categorical or molecular.
