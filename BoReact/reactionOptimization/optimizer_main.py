@@ -8,7 +8,8 @@ def main(
     parameter_optimization: List[OptimizationParameter],
     batch_size: int = 1,
     recommender_type = recommenderBO.BAYESIAN,
-    target_objectives: Dict[str, str] = {}
+    target_objectives: Dict[str, str] = {},
+    acquisition_function: str = None,
 ) -> Dict[str, object]:
     """
     Build BO campaign from inputs and compute all datasets needed by the UI graphics.
@@ -34,7 +35,8 @@ def main(
         parameters=parameter_optimization,
         experimental_data=experimental_data,
         recommender=recommender_type,
-        target_objectives=target_objectives
+        target_objectives=target_objectives,
+        acquisition_function=acquisition_function
     )
 
     print(f"Loaded {len(optimizer.experimental_opt_df)} existing experiments.")

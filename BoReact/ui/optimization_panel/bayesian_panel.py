@@ -277,6 +277,7 @@ class BayesianOptPanel(QWidget):
         target_name = cfg["target_columns"]
 
         encoder_map = advanced_cfg.get("enc_types")
+        acq_func = advanced_cfg.get("acq_func")
         batch_size = advanced_cfg.get("batch_size", 1)
         recommender = self.parse_recommender(advanced_cfg.get("recommender", "bayesian"))
 
@@ -447,7 +448,8 @@ class BayesianOptPanel(QWidget):
                 parameter_optimization=parameter_optimization,
                 batch_size=batch_size,
                 recommender_type=recommender,
-                target_objectives=target_objectives
+                target_objectives=target_objectives,
+                acquisition_function=acq_func
             )
         )
         self.worker.moveToThread(self.thread)

@@ -9,8 +9,8 @@ from BoReact.ui.qt import Signal, Qt
 
 from typing import List, Optional, Dict
 
-DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogExpectedImprovement'
-DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNoisyExpectedHypervolumeImprovement'
+DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogEI'
+DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNEHVI'
 DEFAULT_ENCODER = 'T5'
 
 
@@ -268,7 +268,7 @@ class _AdvancedSettingDialog(QDialog):
     # Predefined lists – add / remove entries here as the back-end grows  #
     # ------------------------------------------------------------------ #
     ENCODER_TYPES: List[str] = ["MORDRED", "T5", "CHEMBERTA", "CHEMELEON"]
-    ACQ_FUNCTIONS: List[str] = ["EI", "UCB", "PI"]          
+    ACQ_FUNCTIONS: List[str] = ["UCB", "qLogEI", "qLogNEHVI", "qLogNParEGO"]          
 
 
     confirmed = Signal(dict, str)  # (encoder_types, acq_func)

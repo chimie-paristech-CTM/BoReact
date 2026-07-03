@@ -7,7 +7,7 @@ from baybe.kernels import ScaleKernel, MaternKernel, RBFKernel
 from baybe.priors.basic import GammaPrior
 from baybe.objectives import SingleTargetObjective, ParetoObjective
 from baybe.targets import NumericalTarget
-from baybe.acquisition import qLogExpectedImprovement, qLogNoisyExpectedHypervolumeImprovement
+from baybe.acquisition import qLogExpectedImprovement, qLogNoisyExpectedHypervolumeImprovement, qLogNParEGO, UpperConfidenceBound
 from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter
 
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType
@@ -26,6 +26,13 @@ def _build_rbf(lp, lv):
 _KERNEL_MAP = {
     "matern": _build_matern,
     "rbf":    _build_rbf,
+}
+
+_ACQ_FUNCTION_MAP = {
+    "qLogNParEGO": qLogNParEGO(),
+    "qLogNEHVI": qLogNoisyExpectedHypervolumeImprovement(),
+    "qLogEI": qLogExpectedImprovement(),
+    "UCB": UpperConfidenceBound()
 }
 
 class AdaptiveKernelFactory(KernelFactory):
@@ -85,8 +92,8 @@ class ObjectiveFactory:
     def return_objective(self):
         return self._multi_objective() if self._is_multi else self._single_objective()
     
-    def return_acquisition_function(self):
-        return qLogNoisyExpectedHypervolumeImprovement() if self._is_multi else qLogExpectedImprovement()
+    def return_acquisition_function(self, acq_function):
+        return _ACQ_FUNCTION_MAP[acq_function]
 
     def _single_objective(self) -> SingleTargetObjective:
         name, direction = next(iter(self.target_objectives.items()))

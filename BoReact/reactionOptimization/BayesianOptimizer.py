@@ -33,7 +33,8 @@ logger = logging.getLogger(__name__)
 class BayesianOptimizer:
 
     def __init__(self, parameters: List[OptimizationParameter], experimental_data: Path = None, \
-                 recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}):
+                 recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}, \
+                 acquisition_function: str = None):
         
         """Initalize bayesian optimizer for target optimization.
 
@@ -71,7 +72,7 @@ class BayesianOptimizer:
         objective_factory = ObjectiveFactory(target_objectives=self.target_objectives)
         
         self.objective =objective_factory.return_objective()
-        self.acquisition = objective_factory.return_acquisition_function()
+        self.acquisition = objective_factory.return_acquisition_function(acquisition_function)
 
         # Set up your surrogate and acquisition
         self.surrogate  = GaussianProcessSurrogate(
