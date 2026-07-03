@@ -73,6 +73,7 @@ class BayesianOptimizer:
         
         self.objective =objective_factory.return_objective()
         self.acquisition = objective_factory.return_acquisition_function(acquisition_function)
+        print(f"Acquisition function: {self.acquisition.abbreviation}")
 
         # Set up your surrogate and acquisition
         self.surrogate  = GaussianProcessSurrogate(

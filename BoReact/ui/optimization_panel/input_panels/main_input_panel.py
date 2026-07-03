@@ -103,7 +103,7 @@ class MainInputPanel(QWidget):
             # pass param_types for fresh configuration
             self._params.set_parameters(param_names, df=df, param_types=param_types)
             self._targets.set_targets(target_names)
-            self._advanced.set_encoders(param_types)
+            self._advanced.set_options(param_types, target_names)
 
         self._emit_inputs_ready()
 

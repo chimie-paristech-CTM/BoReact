@@ -12,6 +12,8 @@ from typing import List, Optional, Dict
 DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogEI'
 DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNEHVI'
 DEFAULT_ENCODER = 'T5'
+ACQ_FUNCTIONS_MULTI: List[str] = ["qLogNEHVI", "qLogNParEGO"]
+ACQ_FUNCTIONS_SINGE: List[str] = ["qLogEI", "UCB"]
 
 
 # Palette (primary: deep violet/blue, secondary: teal) + subtle variants
@@ -40,7 +42,7 @@ class AdvancedPanel(QWidget):
     settingsChanged(dict):
         Emitted with a dict {'batch_size', 'recommender'}
     selectionConfirmed(dict):
-        Emitted with a dict {'enc_types', 'acq_funcs'}.
+        Emitted with a dict {'enc_types', 'acq_func'}.
     """
 
     settingsChanged = Signal(dict)
@@ -51,7 +53,8 @@ class AdvancedPanel(QWidget):
 
         self._mol_params: List[str] = []
         self._enc_types: Dict[str, str] = {}
-        self._acq_funcs: List[str] = []
+        self._acq_func_list: List[str] = []
+        self._acq_func: str = None
 
         self._build_ui()
 
@@ -175,11 +178,11 @@ class AdvancedPanel(QWidget):
 
 
     def get_settings(self) -> dict:
-
-        if not self._acq_funcs:
-            acq_function = DEFAULT_ACQ_FUNCTION_SINGLE_TARGET
+        
+        if self._acq_func:
+            acq_function = self._acq_func
         else:
-            acq_function = self._acq_funcs[0]
+            acq_function = self._acq_func_list[0]
         
         if not self._enc_types:
             enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
@@ -198,12 +201,22 @@ class AdvancedPanel(QWidget):
         self.recommender_combo.setCurrentIndex(1)
 
     # in AdvancedPanel
+    def set_options(self, param_types: Optional[Dict[str, str]] = None, target_names: Optional[List[str]] = None):
+        self.set_encoders(param_types)
+        self.set_acq_funcs(target_names)
 
     def set_encoders(self, param_types: Optional[Dict[str, str]] = None):
 
         self._mol_params = list(param_name for param_name in param_types.keys() if param_types[param_name] == "molecular")
         self._enc_types = {k: v for k, v in self._enc_types.items() if k in self._mol_params}
-        self.btn_settings.setEnabled(bool(self._mol_params))
+    
+    def set_acq_funcs(self, target_names: Optional[List[str]] = None):
+        is_multi = True if len(target_names) > 1 else False
+
+        if is_multi:
+            self._acq_func_list = ACQ_FUNCTIONS_MULTI
+        else:
+            self._acq_func_list = ACQ_FUNCTIONS_SINGE
 
     def load_settings(self, settings: dict):
         if "batch_size" in settings:
@@ -219,21 +232,21 @@ class AdvancedPanel(QWidget):
             parent=self,
             mol_params=self._mol_params,
             initial_enc_types=self._enc_types,
-            initial_acq_funcs=self._acq_funcs
+            initial_acq_funcs=self._acq_func_list
         )
 
         dlg.confirmed.connect(self._on_mapping_confirmed)
         dlg.exec()
     
-    def _on_mapping_confirmed(self, enc_types: Dict[str, str] ,acq_funcs: str):
+    def _on_mapping_confirmed(self, enc_types: Dict[str, str] ,acq_func: str):
         # enc_types  : {mol_param_name -> encoder_name}, e.g. {"Solvent": "T5", "Substance": "MORDRED"}
 
         self._enc_types = dict(enc_types or {})
-        self._acq_funcs = acq_funcs
+        self._acq_func = acq_func
 
         # Update summary label so the user can see the current choices at a glance
         enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"
-        acq_summary = ", ".join(self._acq_funcs) or "—"
+        acq_summary = self._acq_func
         txt = (
             f"<b>Encoders:</b> {enc_summary}<br>"
             f"<b>Acquisition function:</b> {acq_summary}"
@@ -244,7 +257,7 @@ class AdvancedPanel(QWidget):
 
         payload = {
             "enc_types": self._enc_types,
-            "acq_funcs": self._acq_funcs,
+            "acq_func": self._acq_func,
         }
         self.selectionConfirmed.emit(payload)
 
@@ -261,15 +274,13 @@ class _AdvancedSettingDialog(QDialog):
     Output  (via ``confirmed`` signal)
     ------
     enc_types  : Dict[str, str]  –  {mol_param_name: encoder_name}
-    acq_funcs  : List[str]       –  selected acquisition function names
+    acq_func   : str             –  selected acquisition function names
     """
 
     # ------------------------------------------------------------------ #
     # Predefined lists – add / remove entries here as the back-end grows  #
     # ------------------------------------------------------------------ #
-    ENCODER_TYPES: List[str] = ["MORDRED", "T5", "CHEMBERTA", "CHEMELEON"]
-    ACQ_FUNCTIONS: List[str] = ["UCB", "qLogEI", "qLogNEHVI", "qLogNParEGO"]          
-
+    ENCODER_TYPES: List[str] = ["MORDRED", "T5", "CHEMBERTA", "CHEMELEON"]       
 
     confirmed = Signal(dict, str)  # (encoder_types, acq_func)
 
@@ -285,7 +296,7 @@ class _AdvancedSettingDialog(QDialog):
         self.setModal(True)
         self._mol_params = set(mol_params or [])
         self._initial_enc_types = dict(initial_enc_types or {})
-        self._initial_acq_funcs = list(initial_acq_funcs or [])
+        self._initial_acq_funcs = initial_acq_funcs or []
         self._type_combos: Dict[str, QComboBox] = {}
         self._encoder_type_map = dict(self._initial_enc_types)  # name -> "T5" / "MORDRED" ...
 
@@ -576,16 +587,18 @@ class _AdvancedSettingDialog(QDialog):
         right = QVBoxLayout()
         lbl_acq_function = QLabel("Acquisition function:")
         lbl_acq_function.setStyleSheet("font-weight:bold;")
+
+        print(f"AVAILABLE ACQUISITION FUNCTIONS: {self._initial_acq_funcs}")
         
         self.acq_combo = QComboBox()
         acq_view = QListView()
         acq_view.setMouseTracking(True)
         self.acq_combo.setView(acq_view)
-        self.acq_combo.addItems(self.ACQ_FUNCTIONS)
+        self.acq_combo.addItems(self._initial_acq_funcs)
 
         # Restore previous choice; default to the first entry
-        prev_acq = self._initial_acq_funcs[0] if self._initial_acq_funcs else self.ACQ_FUNCTIONS[0]
-        if prev_acq in self.ACQ_FUNCTIONS:
+        prev_acq = self._initial_acq_funcs[0]
+        if prev_acq in self._initial_acq_funcs:
             self.acq_combo.setCurrentText(prev_acq)
 
         self.acq_combo.setStyleSheet(f"""
@@ -673,15 +686,15 @@ class _AdvancedSettingDialog(QDialog):
         enc_types = {param: combo.currentText() for param, (item, combo) in self._tree_items.items()}
 
         # --- acquisition function: single selection from the combo ---
-        acq_funcs: str = self.acq_combo.currentText()
+        acq_func: str = self.acq_combo.currentText()
 
         #Placeholder for incorrect selection of acq function and amount of opt targets
-        if not acq_funcs:
+        if not acq_func:
             QMessageBox.warning(self, "Missing selection",
                                 "Please select at least one acquisition function.")
             return
         
-        self.confirmed.emit(enc_types, acq_funcs)
+        self.confirmed.emit(enc_types, acq_func)
         self.accept()
 
     def _on_type_changed(self, name, text):
