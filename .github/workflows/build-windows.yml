@@ -23,14 +23,14 @@ jobs:
           VERSION=$(grep '^version' pyproject.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
           echo "value=$VERSION" >> $GITHUB_OUTPUT
 
-      #- name: Check tag does not already exist
-      #  shell: bash
-      #  run: |
-      #    TAG="v${{ steps.version.outputs.value }}"
-      #    if git ls-remote --tags origin | grep -q "refs/tags/${TAG}$"; then
-      #      echo "Tag ${TAG} already exists — did you forget to bump the version?"
-      #      exit 1
-      #    fi
+      - name: Check tag does not already exist
+        shell: bash
+        run: |
+          TAG="v${{ steps.version.outputs.value }}"
+          if git ls-remote --tags origin | grep -q "refs/tags/${TAG}$"; then
+            echo "Tag ${TAG} already exists — did you forget to bump the version?"
+            exit 1
+          fi
 
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
