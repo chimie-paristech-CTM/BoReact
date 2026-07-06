@@ -137,7 +137,7 @@ class MainInputPanel(QWidget):
             "recommender": self.selected_advanced().get("recommender"),
             "targets_objectives": self.selected_targets_objectives(),
             "encoder_types": self.selected_advanced().get("enc_types"),
-            "acq_func": self.selected_advanced().get("acq_funcs")
+            "acq_func": self.selected_advanced().get("acq_func").__dict__
         }
         print("Saving settings file to cache:", filepath)
         print("key:", file_key(filepath))

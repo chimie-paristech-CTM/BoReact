@@ -34,7 +34,7 @@ class BayesianOptimizer:
 
     def __init__(self, parameters: List[OptimizationParameter], experimental_data: Path = None, \
                  recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}, \
-                 acquisition_function: str = None):
+                 acquisition_function = None):
         
         """Initalize bayesian optimizer for target optimization.
 

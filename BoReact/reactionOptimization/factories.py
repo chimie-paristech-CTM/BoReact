@@ -29,10 +29,14 @@ _KERNEL_MAP = {
 }
 
 _ACQ_FUNCTION_MAP = {
-    "qLogNParEGO": qLogNParEGO(),
-    "qLogNEHVI": qLogNoisyExpectedHypervolumeImprovement(),
-    "qLogEI": qLogExpectedImprovement(),
-    "UCB": UpperConfidenceBound()
+    "qLogNParEGO": qLogNParEGO,
+    "qLogNEHVI": qLogNoisyExpectedHypervolumeImprovement,
+    "qLogEI": qLogExpectedImprovement,
+    "UCB": UpperConfidenceBound
+}
+
+_ACQ_FUNCTION_PARAM_KEY = {
+    "UCB": "beta"
 }
 
 class AdaptiveKernelFactory(KernelFactory):
@@ -93,7 +97,9 @@ class ObjectiveFactory:
         return self._multi_objective() if self._is_multi else self._single_objective()
     
     def return_acquisition_function(self, acq_function):
-        return _ACQ_FUNCTION_MAP[acq_function]
+        acq_cls = _ACQ_FUNCTION_MAP[acq_function.name]
+        return acq_cls(**acq_function.param)
+        
 
     def _single_objective(self) -> SingleTargetObjective:
         name, direction = next(iter(self.target_objectives.items()))

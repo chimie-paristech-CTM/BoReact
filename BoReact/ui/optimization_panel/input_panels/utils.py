@@ -2,6 +2,9 @@ import os, json
 from pathlib import Path
 from BoReact.utils import file_key
 
+from dataclasses import dataclass, field
+from typing import Dict
+
 def get_cache_path():
     base = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local/share")
     appdir = base / "BoReact" / "BayesianOptimization"
@@ -45,3 +48,8 @@ def update_cache(filepath: str, cfg: dict):
         # update existing entry with new settings
         cache[key] = cfg
         save_cache(cache)
+
+@dataclass
+class AcqFuncClass:
+    name: str
+    param: Dict[str, float] = field(default_factory=dict)

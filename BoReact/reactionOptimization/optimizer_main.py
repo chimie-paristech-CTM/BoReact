@@ -9,7 +9,7 @@ def main(
     batch_size: int = 1,
     recommender_type = recommenderBO.BAYESIAN,
     target_objectives: Dict[str, str] = {},
-    acquisition_function: str = None,
+    acquisition_function = None,
 ) -> Dict[str, object]:
     """
     Build BO campaign from inputs and compute all datasets needed by the UI graphics.

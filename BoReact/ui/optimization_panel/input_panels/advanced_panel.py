@@ -3,11 +3,14 @@ from BoReact.ui.qt import (
     QWidget, QVBoxLayout, QGroupBox, QLabel, QPushButton,
     QSpinBox, QHBoxLayout, QComboBox, QListView, QFrame,
     QDialog, QListWidget, QTreeWidget, QTreeWidget,
-    QHeaderView, QTreeWidgetItem, QMessageBox, QSizePolicy
+    QHeaderView, QTreeWidgetItem, QMessageBox, QSizePolicy,
+    QLineEdit, QDoubleValidator, QLocale
 )
 from BoReact.ui.qt import Signal, Qt
 
 from typing import List, Optional, Dict
+
+from BoReact.ui.optimization_panel.input_panels.utils import AcqFuncClass
 
 DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogEI'
 DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNEHVI'
@@ -55,6 +58,7 @@ class AdvancedPanel(QWidget):
         self._enc_types: Dict[str, str] = {}
         self._acq_func_list: List[str] = []
         self._acq_func: str = None
+        self._param_acq_func: Dict[str, str] = {}
 
         self._build_ui()
 
@@ -180,9 +184,9 @@ class AdvancedPanel(QWidget):
     def get_settings(self) -> dict:
         
         if self._acq_func:
-            acq_function = self._acq_func
+            acq_function = AcqFuncClass(self._acq_func, self._param_acq_func)
         else:
-            acq_function = self._acq_func_list[0]
+            acq_function = AcqFuncClass(self._acq_func_list[0], self._param_acq_func)
         
         if not self._enc_types:
             enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
@@ -238,11 +242,12 @@ class AdvancedPanel(QWidget):
         dlg.confirmed.connect(self._on_mapping_confirmed)
         dlg.exec()
     
-    def _on_mapping_confirmed(self, enc_types: Dict[str, str] ,acq_func: str):
+    def _on_mapping_confirmed(self, enc_types: Dict[str, str], acq_func: str, param_acq_function : dict):
         # enc_types  : {mol_param_name -> encoder_name}, e.g. {"Solvent": "T5", "Substance": "MORDRED"}
 
         self._enc_types = dict(enc_types or {})
         self._acq_func = acq_func
+        self._param_acq_func = param_acq_function
 
         # Update summary label so the user can see the current choices at a glance
         enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"
@@ -282,7 +287,7 @@ class _AdvancedSettingDialog(QDialog):
     # ------------------------------------------------------------------ #
     ENCODER_TYPES: List[str] = ["MORDRED", "T5", "CHEMBERTA", "CHEMELEON"]       
 
-    confirmed = Signal(dict, str)  # (encoder_types, acq_func)
+    confirmed = Signal(dict, str, dict)  # (encoder_types, acq_func, param_acq_func)
 
     def __init__(
         self, 
@@ -299,6 +304,7 @@ class _AdvancedSettingDialog(QDialog):
         self._initial_acq_funcs = initial_acq_funcs or []
         self._type_combos: Dict[str, QComboBox] = {}
         self._encoder_type_map = dict(self._initial_enc_types)  # name -> "T5" / "MORDRED" ...
+        self._beta_ucb = 1.2
 
         self._build_ui()
 
@@ -633,8 +639,30 @@ class _AdvancedSettingDialog(QDialog):
             }}
         """)
 
+        # Numeric validator
+        fv = QDoubleValidator(); fv.setNotation(QDoubleValidator.Notation.StandardNotation); fv.setBottom(0.0); fv.setLocale(QLocale.c())
+
+        # Parameter acquisition function (for the moment only available for UCB)
+        self.param_container = QWidget()
+        hb_param = QHBoxLayout(self.param_container)
+        hb_param.setContentsMargins(0, 0, 25, 0)
+        hb_param.setSpacing(6)
+
+        param_lbl = QLabel("Beta")
+        param_lbl.setStyleSheet(f"color: {DARK_GRAY}; font-size:8pt;")
+        self.param_le = QLineEdit(str(1.2))
+        self.param_le.setValidator(fv)
+        self.param_container.setVisible(False)
+        
+        hb_param.addWidget(param_lbl)
+        hb_param.addWidget(self.param_le, 1)
+        
+        self.acq_combo.currentTextChanged.connect(self._on_acq_changed)
+        self.param_le.editingFinished.connect(self._on_param_changed)
+
         right.addWidget(lbl_acq_function)
         right.addWidget(self.acq_combo)
+        right.addWidget(self.param_container)
         right.addStretch(1)
 
         mv.addLayout(left, 2)
@@ -687,18 +715,26 @@ class _AdvancedSettingDialog(QDialog):
 
         # --- acquisition function: single selection from the combo ---
         acq_func: str = self.acq_combo.currentText()
-
-        #Placeholder for incorrect selection of acq function and amount of opt targets
-        if not acq_func:
-            QMessageBox.warning(self, "Missing selection",
-                                "Please select at least one acquisition function.")
-            return
         
-        self.confirmed.emit(enc_types, acq_func)
+        if acq_func == 'UCB':
+            param_acq_func = {'beta': self._beta_ucb}
+        else:
+            param_acq_func = {}
+
+        
+        self.confirmed.emit(enc_types, acq_func, param_acq_func)
         self.accept()
 
     def _on_type_changed(self, name, text):
 
         t = (text or "").lower()
         self._encoder_type_map[name] = t
+    
+    def _on_acq_changed(self, text: str):
+        self.param_container.setVisible(text == 'UCB')
+    
+    def _on_param_changed(self):
+        text = self.param_le.text()
+        self._beta_ucb = float(text)
+
         
