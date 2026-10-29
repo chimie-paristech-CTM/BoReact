@@ -6,6 +6,8 @@ class ParameterType(Enum):
     DISCRETE = 0
     CATEGORICAL = 1
     MOLECULAR = 2
+    FEATURE = 3
+    TASK = 4
 
 @dataclass
 class OptimizationParameter:
@@ -17,8 +19,13 @@ class OptimizationParameter:
     # Optional active values (only used for categorical params)
     active: Optional[List] = field(default=None)
 
-    encoder: str = field(default="T5")
+    # Optional canonical dict (only used for molecular params)
+    canon_dict: Optional[dict] = field(default=None)
+
+    encoder: str = field(default="T5_BASE_CHEM")
     encoder_kwargs: Optional[Dict] = field(default=None)
+
+    task_parameter: bool = False
 
 
 class recommenderBO(Enum):
@@ -28,6 +35,11 @@ class recommenderBO(Enum):
 
 class EncoderType(Enum):
     MORDRED = 0
-    T5 = 1
+    T5_BASE_CHEM = 1
     CHEMBERTA = 2
     CHAMELEON = 3
+
+class TransferLearning(Enum):
+    NONE = 0
+    NAIVE = 1
+    TWO_PHASE = 2

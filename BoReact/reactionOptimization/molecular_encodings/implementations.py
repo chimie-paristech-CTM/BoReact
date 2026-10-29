@@ -39,7 +39,7 @@ class T5Encoding(MolecularEncoding):
     
     @property
     def name(self) -> str:
-        return "T5"
+        return "T5_BASE_CHEM"
 
 class ChemBertaEncoding(MolecularEncoding):
     def __init__(self, target_variance: float = 0.98, norm: str = "global"):
@@ -80,7 +80,7 @@ class ChemeleonEncoding(MolecularEncoding):
 # Registry: maps encoding names to their classes
 _REGISTRY: Dict[str, type] = {
     "MORDRED": MordredEncoding,
-    "T5": T5Encoding,
+    "T5_BASE_CHEM": T5Encoding,
     "CHEMBERTA": ChemBertaEncoding,
     "CHEMELEON": ChemeleonEncoding,
 }

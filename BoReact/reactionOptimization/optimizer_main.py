@@ -10,6 +10,7 @@ def main(
     recommender_type = recommenderBO.BAYESIAN,
     target_objectives: Dict[str, str] = {},
     acquisition_function = None,
+    transfer_learning = None,
 ) -> Dict[str, object]:
     """
     Build BO campaign from inputs and compute all datasets needed by the UI graphics.
@@ -36,7 +37,8 @@ def main(
         experimental_data=experimental_data,
         recommender=recommender_type,
         target_objectives=target_objectives,
-        acquisition_function=acquisition_function
+        acquisition_function=acquisition_function,
+        transfer_learning = transfer_learning
     )
 
     print(f"Loaded {len(optimizer.experimental_opt_df)} existing experiments.")
@@ -106,5 +108,6 @@ def main(
         "coverage": coverage, 
         "next_recommendation": next_recommendation,
         "objective": target_objectives,
+        "tl_mode": transfer_learning.name,
         "meta": {"params": params, "num_params": num_params, "cat_params": cat_params, "mol_params": mol_params, "target": optimizer.target_names, "historical_data": historical_data_df},
     }

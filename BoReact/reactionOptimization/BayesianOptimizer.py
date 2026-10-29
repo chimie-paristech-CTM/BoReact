@@ -34,7 +34,7 @@ class BayesianOptimizer:
 
     def __init__(self, parameters: List[OptimizationParameter], experimental_data: Path = None, \
                  recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}, \
-                 acquisition_function = None):
+                 acquisition_function = None, transfer_learning = None):
         
         """Initalize bayesian optimizer for target optimization.
 
@@ -49,9 +49,10 @@ class BayesianOptimizer:
         self.target_objectives: Dict[str, str] = target_objectives
         self.target_names = list(target_objectives.keys())
         self.multi_BO = len(self.target_names) > 1
+        self.tl = transfer_learning
 
         # Set up parameter factory to build BayBE parameters and search space
-        param_factory = ParameterFactory(parameters=self._parameters)
+        param_factory = ParameterFactory(parameters=self._parameters, transfer_learning=self.tl)
         self.numeric_params = param_factory.numeric_params
         self.categorical_params = param_factory.categorical_params
         self.molecular_params = param_factory.molecular_params
@@ -74,6 +75,7 @@ class BayesianOptimizer:
         self.objective =objective_factory.return_objective()
         self.acquisition = objective_factory.return_acquisition_function(acquisition_function)
         print(f"Acquisition function: {self.acquisition.abbreviation}")
+        print(f"Transfer Learning: {self.tl}")
 
         # Set up your surrogate and acquisition
         self.surrogate  = GaussianProcessSurrogate(

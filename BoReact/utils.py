@@ -2,8 +2,6 @@ import logging
 import os
 import numpy as np
 import yaml
-import json
-import platform
 from pathlib import Path
 import hashlib
 import time
@@ -11,10 +9,10 @@ import sys
 import requests
 from urllib.parse import quote
 from functools import lru_cache
-import shutil
-import appdirs
 
 import pubchempy as pcp
+
+from rdkit import Chem
 
 def setup_logging(log_dir: str = "logs", log_file: str = "app.log"):
     os.makedirs(log_dir, exist_ok=True)
@@ -47,45 +45,6 @@ def _make_serializable(obj):
         return obj.item()
     else:
         return obj
-
-
-
-def detect_nist_path() -> Path:
-    """
-    Locate the NISTDEMO root directory by probing OS‐specific default locations only.
-    Raises FileNotFoundError if none of the standard paths exist.
-    """
-    system = platform.system()
-    if system == "Windows":
-        # Most common Windows install drives
-        candidates = [
-            Path(r"C:\NIST14"),
-            Path(r"D:\NIST14"),
-            Path(r"E:\NIST14"),
-        ]
-    elif system == "Darwin":
-        # macOS typical install locations
-        candidates = [
-            Path("/Applications/NIST14"),
-            Path.home() / "NIST14",
-        ]
-    else:
-        # Linux / Unix
-        candidates = [
-            Path("/opt/NIST14"),
-            Path("/usr/local/NIST14"),
-            Path.home() / "NIST14",
-        ]
-
-    for p in candidates:
-        if p.is_dir():
-            return p
-
-    raise FileNotFoundError(
-        "Could not locate NIST14 in any of the standard install paths:\n"
-        + "\n".join(f"  • {str(p)}" for p in candidates)
-        + "\n\nPlease install NIST14 in one of these locations."
-    )
 
 def file_key(path: str) -> str:
     return hashlib.sha1(Path(path).resolve().as_posix().encode()).hexdigest()
@@ -190,3 +149,21 @@ def get_cas_from_smiles(smiles):
                 if '-' in synonym and synonym.count('-') == 2 and synonym.replace('-', '').isdigit():
                     return synonym  # likely CAS number
     return None
+
+
+def canonicalize(smiles_vals):
+    """Function to ensure all returned molecules of reaction mechanism are unique.
+
+    Args:
+        smiles_list (List): List of final products in SMILES form.
+
+    Returns:
+        List[str]: List of unique canonical SMILES products.
+    """
+    canon_list = []
+    for smi in smiles_vals:
+        mol = Chem.MolFromSmiles(smi)
+        if mol:
+            canon = Chem.MolToSmiles(mol, canonical=True)
+            canon_list.append(canon)
+    return np.array(canon_list, dtype=object)
