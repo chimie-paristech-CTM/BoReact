@@ -1,6 +1,6 @@
 [project]
 name = "boreact"
-version = "1.0.2"
+version = "1.0.3"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -21,7 +21,9 @@ dependencies = [
     "transformers>=5.9.0",
     "accelerate",
     "sentencepiece",
-    "protobuf"
+    "protobuf",
+    "elabapi-python>=5.6.1",
+    "dotenv>=0.9.9",
 ]
 
 [tool.uv]
