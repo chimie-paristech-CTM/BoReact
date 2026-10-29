@@ -158,11 +158,11 @@ class TargetParamPanel(QWidget):
         Restore panel state from saved settings.
         """
         self.clear()
-        target_names = settings.get("target_columns", [])
+        targets_obj = settings.get("targets_objectives", {})
         
         row_index = 1
-        for name in target_names:
-            
+        for name, objective in targets_obj.items():
+
             name_lbl = QLabel(name)
             name_lbl.setToolTip(name)
             name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -170,6 +170,14 @@ class TargetParamPanel(QWidget):
             self.grid.addWidget(name_lbl, row_index, 0)
 
             cb = self._make_box()
+
+            formatted_obj = str(objective).capitalize()
+            
+            if formatted_obj in ["Maximize", "Minimize"]:
+                cb.setCurrentText(formatted_obj)
+            else:
+                cb.setCurrentText("Maximize")
+
             self.grid.addWidget(cb, row_index, 1)
             row_index += 1
 
@@ -177,8 +185,8 @@ class TargetParamPanel(QWidget):
 
     def _emit_settings(self):
         settings = {
-            "targets": {
-                p: {"objective": cb.currentText().lower()}
+            "targets_objectives": {
+                p: cb.currentText().lower()
                 for p, cb in self._rows.items()
             }
         }
@@ -190,12 +198,3 @@ class TargetParamPanel(QWidget):
                 for p, cb in self._rows.items()
         }
         return settings
-
-    def _emit_settings(self):
-        settings = {
-            "targets": {
-                p: {"objective": cb.currentText().lower()}
-                for p, cb in self._rows.items()
-            }
-        }
-        self.spaceEdited.emit(settings)

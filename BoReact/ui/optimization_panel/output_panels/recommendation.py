@@ -62,8 +62,6 @@ class RecommendationPanel(QWidget):
 
         btn_row_wrap.addStretch(1)
 
-
-
         self.save_btn = QPushButton("Save Data")
         self.save_btn.setStyleSheet(f"""
             QPushButton {{
@@ -100,6 +98,7 @@ class RecommendationPanel(QWidget):
         self._already_saved = False
 
         self._recs = results.get("next_recommendation", []) or []
+        self._tl_mode = results.get("tl_mode", None) or None
         meta = results.get("meta", {}) or {}
         self._target_name = str(meta.get("target", "Target"))
 
@@ -306,13 +305,24 @@ class RecommendationPanel(QWidget):
             print(f"Could not load experimental data: {e}")
             return
 
+        is_tl_campaign = self._tl_mode in ["Naive", "Two-Phased"]
+
+        source_col = "campaign_type"
+
         # Build DataFrame from recs
         new_rows = []
         for rec in self._recs:
             row = {**rec.get("params", {})}
             row[self._target_name] = None  # placeholder for target
+
+            if is_tl_campaign:
+                row[source_col] = "target"
+
             new_rows.append(row)
         rec_df = pd.DataFrame(new_rows)
+
+        if is_tl_campaign and source_col not in df.columns:
+            df[source_col] = "source"
 
         # Align columns
         for col in df.columns:
@@ -332,4 +342,4 @@ class RecommendationPanel(QWidget):
         self.saved.emit(self._exp_data)
         QMessageBox.information(self, f"Appended {len(rec_df)} recommendations.", f"Results written to:\n{self._exp_data}")
 
-        self._already_saved = True
+        self._already_saved = True    

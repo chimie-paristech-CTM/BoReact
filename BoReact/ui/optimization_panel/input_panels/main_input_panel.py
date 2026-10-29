@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from BoReact.ui.qt  import Signal
+from BoReact.ui.qt import Signal
 from BoReact.ui.qt import (
     QWidget, QVBoxLayout, QFrame,
 )
 
-
 from typing import Optional, Dict, List
 
-from BoReact.ui.optimization_panel.input_panels.excel_input_panel import ExcelInputPanel  # uses your existing widget  :contentReference[oaicite:0]{index=0}
+from BoReact.ui.optimization_panel.input_panels.excel_input_panel import ExcelInputPanel
 from BoReact.ui.optimization_panel.input_panels.param_panel import BayesianParamPanel
 from BoReact.ui.optimization_panel.input_panels.target_panel import TargetParamPanel
 from BoReact.ui.optimization_panel.input_panels.advanced_panel import AdvancedPanel
 from BoReact.utils import file_key
 from BoReact.ui.optimization_panel.input_panels import utils
+
 
 class MainInputPanel(QWidget):
     """
@@ -85,15 +85,14 @@ class MainInputPanel(QWidget):
 
         settings = utils.load_cache().get(file_key(payload.get("file_path", "")), None)
 
-
         print('LOADED SETTINGS', settings)
         if settings:
+            cached_targets = list(settings.get("targets_objectives", {}).keys())
             print(f'Params={param_names}, loaded={settings.get("param_columns", [])}')
             print(f'param_types={param_types}, loaded={settings.get("parameter_types", {})}')
-            print(f'targets={target_names}, loaded={settings.get("target_columns", [])}')
+            print(f'targets={target_names}, loaded={cached_targets}')
 
-
-        if settings and settings.get("param_columns", []) == param_names and settings.get("parameter_types", {}) == param_types and settings.get("target_columns", []) == target_names:
+        if settings and settings.get("param_columns", []) == param_names and settings.get("parameter_types", {}) == param_types and cached_targets == target_names:
             print('LOAD SETTINGS')
             # apply cached param space if available
             self._params.load_settings(settings)
@@ -129,17 +128,29 @@ class MainInputPanel(QWidget):
 
     def save_current_settings(self, filepath: str):
         print(f"SAVE SETTINGS F={filepath}, DICT={self.selected_param_space()}")
+        
+        advanced_settings = self.selected_advanced()
+        
+        # Safely get acq_func dict to avoid AttributeError if it's somehow None
+        acq_func_obj = advanced_settings.get("acq_func")
+        acq_func_dict = acq_func_obj.__dict__ if acq_func_obj else {}
+
+        transfer_learning_obj = advanced_settings.get("transfer_learning")
+        transfer_learning_dict = transfer_learning_obj.__dict__ if transfer_learning_obj else {}
+
         cfg = {
             "param_columns": self.selected_excel_config().get("param_columns"),
             "parameter_types": self.selected_excel_config().get("param_types_config"),
             "param_space": self.selected_param_space(),
-            "batch_size": self.selected_advanced().get("batch_size"),
-            "recommender": self.selected_advanced().get("recommender"),
+            "batch_size": advanced_settings.get("batch_size"),
+            "recommender": advanced_settings.get("recommender"),
             "targets_objectives": self.selected_targets_objectives(),
-            "encoder_types": self.selected_advanced().get("enc_types"),
-            "acq_func": self.selected_advanced().get("acq_func").__dict__
-        }
+            "encoder_types": advanced_settings.get("enc_types"),
+            "acq_func": acq_func_dict,
+            "transfer_learning": transfer_learning_dict,
+        }        
+        
         print("Saving settings file to cache:", filepath)
         print("key:", file_key(filepath))
         print("cache file:", utils.get_cache_path())
-        utils.update_cache(filepath, cfg) 
+        utils.update_cache(filepath, cfg)
