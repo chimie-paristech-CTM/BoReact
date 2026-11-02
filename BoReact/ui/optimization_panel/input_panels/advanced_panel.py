@@ -13,7 +13,7 @@ DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogEI'
 DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNEHVI'
 DEFAULT_ENCODER = 'T5_BASE_CHEM'
 ACQ_FUNCTIONS_MULTI: List[str] = ["qLogNEHVI", "qLogNParEGO"]
-ACQ_FUNCTIONS_SINGE: List[str] = ["qLogEI", "UCB"]
+ACQ_FUNCTIONS_SINGLE: List[str] = ["qLogEI", "UCB"]
 ENCODER_TYPES: List[str] = ["MORDRED", "T5_BASE_CHEM", "CHEMBERTA", "CHEMELEON"]    
 
 # Palette (primary: deep violet/blue, secondary: teal) + subtle variants
@@ -124,7 +124,7 @@ class AdvancedPanel(QWidget):
         if self._acq_func:
             acq_function = AcqFuncClass(self._acq_func, self._param_acq_func)
         else:
-            acq_function = AcqFuncClass(self._acq_func_list[0] if self._acq_func_list else "qLogEI", self._param_acq_func)
+            acq_function = AcqFuncClass(self._acq_func_list[0], self._param_acq_func)
         
         if not self._enc_types:
             enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
@@ -160,7 +160,7 @@ class AdvancedPanel(QWidget):
     
     def set_acq_funcs(self, target_names: Optional[List[str]] = None):
         is_multi = True if len(target_names or []) > 1 else False
-        self._acq_func_list = ACQ_FUNCTIONS_MULTI if is_multi else ACQ_FUNCTIONS_SINGE
+        self._acq_func_list = ACQ_FUNCTIONS_MULTI if is_multi else ACQ_FUNCTIONS_SINGLE
 
     def load_settings(self, settings: dict):
         if "batch_size" in settings:

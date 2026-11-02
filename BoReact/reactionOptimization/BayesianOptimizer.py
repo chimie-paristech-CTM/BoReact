@@ -26,7 +26,7 @@ from baybe import Campaign
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
 from BoReact.reactionOptimization.factories import AdaptiveKernelFactory, ObjectiveFactory, ParameterFactory
 import logging
-
+from rdkit import Chem
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ class BayesianOptimizer:
         recommender=self.recommender,
         objective=self.objective,
         )
-
+        
         # 6) Measurement history we’ll use for plots (copy kept locally for convenience)
         self.experimental_opt_df: pd.DataFrame = pd.DataFrame(columns=self.opt_params_with_target)
 
@@ -100,15 +100,18 @@ class BayesianOptimizer:
             try:
                 df_in = pd.read_excel(experimental_data)
                 cols = [c for c in self.opt_params_with_target if c in df_in.columns]
+
+                for param in self._parameters:
+                    if hasattr(param, 'param_type') and str(param.param_type).lower() == "parametertype.molecular":
+                        if param.param_name in df_in.columns:
+                            df_in[param.param_name] = df_in[param.param_name].apply(self._get_canonical_smiles)
                 
                 df_in = df_in[cols].dropna(how="any")
-               
+                
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
-                    self.campaign.add_measurements(
-                        self.experimental_opt_df, numerical_measurements_must_be_within_tolerance=False
-                    )
+                    self.campaign.add_measurements(self.experimental_opt_df, numerical_measurements_must_be_within_tolerance=False)
             except Exception as e:
                 logger.warning("Failed to read initial experimental data: %s", e)
 
@@ -609,3 +612,17 @@ class BayesianOptimizer:
                 out.append({"params": params})
 
         return out
+
+    @staticmethod
+    def _get_canonical_smiles(smi: str) -> Optional[str]:
+        """Attempt to canonicalize a SMILES string. Returns None if invalid."""
+        if pd.isna(smi) or not str(smi).strip():
+            return None
+        try:
+            mol = Chem.MolFromSmiles(str(smi))
+            if mol is not None:
+                return Chem.MolToSmiles(mol)
+        except Exception:
+            pass
+        return None
+    

@@ -8,7 +8,6 @@ from BoReact.ui.qt import QPixmap
 import pandas as pd
 
 from BoReact.utils import resource_path
-from BoReact.utils_envs import save_config
 from BoReact.ui.utils import Spinner, Worker
 from BoReact.reactionOptimization.optimizer_main import main
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
