@@ -288,7 +288,6 @@ class BayesianOptPanel(QWidget):
         df_in = df_full[target_name].dropna().reset_index(drop=True)
 
         # --- Transfer Learning Context Check & Fallback Scenarios ---
-        is_tl_active = False
         task_parameter = None
         tl_warning_msg = None
         
@@ -307,7 +306,6 @@ class BayesianOptPanel(QWidget):
                         f"The system will automatically switch to <b>Naive Transfer Learning</b>."
                         f"The system will use a total of {total_experiments + new_experiments_count} experiments."
                     )
-                    is_tl_active = True
                     # Adjust the transfer_learning variable to indicate Naive mode for the backend
                     if isinstance(transfer_learning, dict):
                         transfer_learning['name'] = 'Naive'
@@ -316,7 +314,6 @@ class BayesianOptPanel(QWidget):
                         
                 else:
                     # Enough data for Two-Phased
-                    is_tl_active = True
                     task_parameter = OptimizationParameter(param_name='campaign_type', param_type=ParameterType.TASK, values=['source', 'target'],
                                                            active=['target'], task_parameter=True)
                     
@@ -352,14 +349,14 @@ class BayesianOptPanel(QWidget):
         # Categorical
         cat_params_dict = space_dict.get('categorical', {})
         parameter_optimization.extend([
-            self._build_optimization_param(p, v, ParameterType.CATEGORICAL, is_tl_active) 
+            self._build_optimization_param(p, v, ParameterType.CATEGORICAL) 
             for p, v in cat_params_dict.items()
         ])
         
         # Molecular
         mol_params_dict = space_dict.get('molecular', {})
         parameter_optimization.extend([
-            self._build_optimization_param(p, v, ParameterType.MOLECULAR, is_tl_active, encoder_map.get(p)) 
+            self._build_optimization_param(p, v, ParameterType.MOLECULAR, encoder_map.get(p)) 
             for p, v in mol_params_dict.items()
         ])
 
@@ -524,23 +521,17 @@ class BayesianOptPanel(QWidget):
         return recommenderBO.BAYESIAN
 
     @staticmethod
-    def _build_optimization_param(p, v, param_type, is_tl_active, encoder=None):
+    def _build_optimization_param(p, v, param_type, encoder=None):
         """
         Helper to build an OptimizationParameter, applying Transfer Learning 
         task flags if conditions are met.
         """
-        total_values = len(v)
-        active_values = sum(1 for _, act in v if act)
-        
-        # Flag as task if TL is active AND there is a discrepancy between total and active values
-        is_task_flag = is_tl_active and (total_values != active_values)
-        
+
         kwargs = {
             'param_name': p,
             'param_type': param_type,
             'values': [val for val, _ in v],
             'active': [val for val, act in v if act],
-            'task_parameter': is_task_flag  
         }
         if encoder is not None:
             kwargs['encoder'] = encoder

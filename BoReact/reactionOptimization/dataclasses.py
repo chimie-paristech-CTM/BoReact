@@ -16,13 +16,13 @@ class OptimizationParameter:
     # Optional list of values
     values: Optional[List] = field(default=None)
 
-    # Optional active values (only used for categorical params)
+    # Optional active values (only used for categorical and molecular params)
     active: Optional[List] = field(default=None)
 
     # Optional canonical dict (only used for molecular params)
     canon_dict: Optional[dict] = field(default=None)
 
-    encoder: str = field(default="T5_BASE_CHEM")
+    encoder: str = field(default=None)
     encoder_kwargs: Optional[Dict] = field(default=None)
 
     task_parameter: bool = False

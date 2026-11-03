@@ -58,7 +58,6 @@ class BayesianOptimizer:
         self.molecular_params = param_factory.molecular_params
         self.opt_params = param_factory.opt_params
         self.param_values = param_factory.param_values
-        
         # Keep list with target appended (handy for slicing)
         self.opt_params_with_target = self.opt_params + self.target_names
         

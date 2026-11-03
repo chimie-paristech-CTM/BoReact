@@ -440,7 +440,12 @@ class _ExcelPreviewDialog(QDialog):
             combo.addItems(["Discrete", "Categorical", "Molecular"])
 
             prev = self._initial_types.get(col, "discrete")
-            combo.setCurrentText("Categorical" if prev.startswith("cat") else "Discrete")
+            type_map = {
+                "categorical": "Categorical",
+                "molecular": "Molecular",
+                "discrete": "Discrete"
+            }
+            combo.setCurrentText(type_map.get(prev.lower(), "Discrete"))
 
             self.params_tree.setItemWidget(item, 2, combo)
 

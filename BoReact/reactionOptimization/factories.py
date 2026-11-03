@@ -228,7 +228,7 @@ class ParameterFactory:
         )
     
         # Build parameter using the encoding
-        param_obj = encoding.build_parameter(opt_param.param_name, vals)
+        param_obj = encoding.build_parameter(opt_param.param_name, vals, active_values=opt_param.active)
         return param_obj, vals
 
     def _build_categorical(self, opt_param) -> tuple:

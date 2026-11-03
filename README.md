@@ -71,8 +71,10 @@ This package contains the optimization logic used by the UI.
 - `dataclasses.py`
   - Shared config models/enums:
     - `OptimizationParameter`
-    - `ParameterType` (`DISCRETE`, `CATEGORICAL`)
+    - `ParameterType` (`DISCRETE`, `CATEGORICAL`, `MOLECULAR`, `TASK`)
     - `recommenderBO` (`RANDOM`, `BAYESIAN`, `LHS`)
+    - `EncoderType`   (`MORDRED`, `T5_BASE_CHEM`, `CHEMBERTA`, `CHAMELEON`)
+    - `TransferLearning` (`NONE`, `NAIVE`, `TWO_PHASE`)
 
 ## UI structure (`BoReact/ui`)
 

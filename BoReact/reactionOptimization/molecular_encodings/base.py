@@ -6,7 +6,7 @@ class MolecularEncoding(ABC):
     """Abstract base class for molecular encodings."""
     
     @abstractmethod
-    def build_parameter(self, param_name: str, values: List) -> SubstanceParameter | CustomDiscreteParameter:
+    def build_parameter(self, param_name: str, values: List, active_values: List) -> SubstanceParameter | CustomDiscreteParameter:
         """Build a BayBE Parameter for this encoding type."""
         pass
     
