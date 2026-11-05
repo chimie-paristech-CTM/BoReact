@@ -121,10 +121,20 @@ class AdvancedPanel(QWidget):
         self.settingsChanged.emit(settings)
 
     def get_settings(self) -> dict:
-        if self._acq_func:
-            acq_function = AcqFuncClass(self._acq_func, self._param_acq_func)
+
+        effective_acq_func = self._acq_func if self._acq_func in self._acq_func_list else (self._acq_func_list[0] if self._acq_func_list else None)
+        
+        if effective_acq_func:
+            acq_function = AcqFuncClass(effective_acq_func, self._param_acq_func)
         else:
-            acq_function = AcqFuncClass(self._acq_func_list[0], self._param_acq_func)
+            # Ultimate fallback
+            acq_function = AcqFuncClass(DEFAULT_ACQ_FUNCTION_SINGLE_TARGET, {})
+
+
+        #if self._acq_func:
+        #    acq_function = AcqFuncClass(self._acq_func, self._param_acq_func)
+        #else:
+        #    acq_function = AcqFuncClass(self._acq_func_list[0], self._param_acq_func)
         
         if not self._enc_types:
             enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
@@ -160,7 +170,13 @@ class AdvancedPanel(QWidget):
     
     def set_acq_funcs(self, target_names: Optional[List[str]] = None):
         is_multi = True if len(target_names or []) > 1 else False
-        self._acq_func_list = ACQ_FUNCTIONS_MULTI if is_multi else ACQ_FUNCTIONS_SINGLE
+        new_list = ACQ_FUNCTIONS_MULTI if is_multi else ACQ_FUNCTIONS_SINGLE
+
+        if self._acq_func_list != new_list:
+            self._acq_func_list = new_list
+            if self._acq_func not in self._acq_func_list:
+                self._acq_func = None
+                self._param_acq_func = {}
 
     def load_settings(self, settings: dict):
         if "batch_size" in settings:
@@ -203,7 +219,7 @@ class AdvancedPanel(QWidget):
 
     def _update_summary_label(self):
         enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"
-        acq_summary = self._acq_func or "—"
+        acq_summary = self._acq_func or (self._acq_func_list[0] if self._acq_func_list else "—")
         tl_summary = f"{self._tl_mode}" + (f" (Value: {self._tl_value})" if self._tl_mode == "Two-Phased" else "")
         
         txt = f"<b>Encoders:</b> {enc_summary}<br><b>Acquisition:</b> {acq_summary}<br><b>Transfer Learning:</b> {tl_summary}"
