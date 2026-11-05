@@ -138,6 +138,7 @@ class AdvancedPanel(QWidget):
         
         if not self._enc_types:
             enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
+            self._enc_types = enc_types
         else:
             enc_types = self._enc_types
 
@@ -145,6 +146,8 @@ class AdvancedPanel(QWidget):
             transfer_learning = TransferLearningClass(self._tl_mode, self._tl_value)
         else:
             transfer_learning = TransferLearningClass(None, self._tl_value)
+
+        self._update_summary_label()
 
         return {
             "batch_size": self.batch_spin.value(),
@@ -215,7 +218,6 @@ class AdvancedPanel(QWidget):
                     elif isinstance(value, int):
                         self._tl_value = value
                         
-        self._update_summary_label()
 
     def _update_summary_label(self):
         enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"
