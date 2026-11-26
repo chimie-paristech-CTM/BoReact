@@ -11,10 +11,10 @@ from BoReact.ui.optimization_panel.input_panels.utils import AcqFuncClass, Trans
 
 DEFAULT_ACQ_FUNCTION_SINGLE_TARGET = 'qLogEI'
 DEFAULT_ACQ_FUNCTION_MULTI_TARGET = 'qLogNEHVI'
-DEFAULT_ENCODER = 'T5_BASE_CHEM'
+DEFAULT_ENCODER = 'T5CHEM'
 ACQ_FUNCTIONS_MULTI: List[str] = ["qLogNEHVI", "qLogNParEGO"]
 ACQ_FUNCTIONS_SINGLE: List[str] = ["qLogEI", "UCB"]
-ENCODER_TYPES: List[str] = ["MORDRED", "T5_BASE_CHEM", "CHEMBERTA", "CHEMELEON"]    
+ENCODER_TYPES: List[str] = ["MORDRED", "T5CHEM", "CHEMBERTA", "CHEMELEON"]    
 
 # Palette (primary: deep violet/blue, secondary: teal) + subtle variants
 PRIMARY = "#342CA0"          # main violet/blue
@@ -366,8 +366,8 @@ class _AdvancedSettingDialog(QDialog):
                 QComboBox QAbstractItemView {{ border: 1px solid {GRID_COLOR}; background: white; selection-background-color: {PRIMARY_LIGHT}; outline: none; }}
             """)
             combo.addItems(ENCODER_TYPES)
-            prev = self._initial_enc_types.get(col, "T5_BASE_CHEM")
-            combo.setCurrentText(prev if prev in ENCODER_TYPES else "T5_BASE_CHEM")
+            prev = self._initial_enc_types.get(col, "T5CHEM")
+            combo.setCurrentText(prev if prev in ENCODER_TYPES else "T5CHEM")
             self.params_tree.setItemWidget(item, 1, combo)
             combo.currentTextChanged.connect(lambda txt, n=col: self._on_type_changed(n, txt))
             self._tree_items[col] = (item, combo)

@@ -35,7 +35,7 @@ class recommenderBO(Enum):
 
 class EncoderType(Enum):
     MORDRED = 0
-    T5_BASE_CHEM = 1
+    T5CHEM = 1
     CHEMBERTA = 2
     CHAMELEON = 3
 

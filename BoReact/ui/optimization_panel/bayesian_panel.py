@@ -277,12 +277,15 @@ class BayesianOptPanel(QWidget):
          
         self.experimental_data = cfg["file_path"]
         
-        # --- Read full dataframe to check campaign_type before filtering ---
+        # --- Read full dataframe to check campaign_role before filtering ---
         df_full = pd.read_excel(self.experimental_data)
         
         new_experiments_count = 0
-        if 'campaign_type' in list(df_full.columns):
-            new_experiments_count = (df_full['campaign_type'] == 'target').sum()
+        if 'campaign_role' in list(df_full.columns):
+            if 0 in df_full['campaign_role'].values:
+                df_full = df_full.replace({'campaign_role': {0:'source', 1:'target'}})
+                df_full.to_excel(self.experimental_data, index=False)
+            new_experiments_count = (df_full['campaign_role'] == 'target').sum()
             print(f"NUMBER OF NEW EXPERIMENTS {new_experiments_count}")
             
         df_in = df_full[target_name].dropna().reset_index(drop=True)
@@ -314,7 +317,7 @@ class BayesianOptPanel(QWidget):
                         
                 else:
                     # Enough data for Two-Phased
-                    task_parameter = OptimizationParameter(param_name='campaign_type', param_type=ParameterType.TASK, values=['source', 'target'],
+                    task_parameter = OptimizationParameter(param_name='campaign_role', param_type=ParameterType.TASK, values=['source', 'target'],
                                                            active=['target'], task_parameter=True)
                     
         # Show warning if a fallback was triggered

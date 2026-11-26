@@ -1,5 +1,5 @@
 from BoReact.reactionOptimization.molecular_encodings.base import MolecularEncoding
-from BoReact.reactionOptimization.molecular_encodings.utils import custom_PCA_fingerprinter
+from BoReact.reactionOptimization.molecular_encodings.utils import custom_PCA_fingerprinter, custom_fingerprinter
 from BoReact.reactionOptimization.molecular_encodings.pretrained_repr import PretrainedWrapper, ChemBERTa_Fingerprint, CheMeleonFingerprint, LLM_Fingerprint
 
 from baybe.parameters import SubstanceParameter, CustomDiscreteParameter
@@ -29,32 +29,32 @@ class T5Encoding(MolecularEncoding):
         self.target_variance = target_variance
         self.norm = norm
     
-    def build_parameter(self, param_name: str, values: List, active_values: List) -> CustomDiscreteParameter:
+    def build_parameter(self, param_name: str, values: List, active_values: List, decorrelate_threshold: float = 0.7) -> CustomDiscreteParameter:
         data = {val: val for val in values}
         fingerprinter = PretrainedWrapper(LLM_Fingerprint, model_name='GT4SD/multitask-text-and-chemistry-t5-base-augm', pooling_method='average', normalize_embeddings=False)
         return CustomDiscreteParameter(
             name=param_name,
-            data=custom_PCA_fingerprinter(data, fingerprinter, target_variance=self.target_variance, norm=self.norm),
-            decorrelate=False,
+            data=custom_fingerprinter(data, fingerprinter, norm=self.norm),
+            decorrelate=decorrelate_threshold,
             active_values=active_values
         )
     
     @property
     def name(self) -> str:
-        return "T5_BASE_CHEM"
+        return "T5CHEM"
 
 class ChemBertaEncoding(MolecularEncoding):
     def __init__(self, target_variance: float = 0.98, norm: str = "global"):
         self.target_variance = target_variance
         self.norm = norm
     
-    def build_parameter(self, param_name: str, values: List, active_values: List) -> CustomDiscreteParameter:
+    def build_parameter(self, param_name: str, values: List, active_values: List, decorrelate_threshold: float = 0.7) -> CustomDiscreteParameter:
         data = {val: val for val in values}
         fingerprinter = PretrainedWrapper(ChemBERTa_Fingerprint, variant='deepchem-100M-MLM')
         return CustomDiscreteParameter(
             name=param_name,
-            data=custom_PCA_fingerprinter(data, fingerprinter, target_variance=self.target_variance, norm=self.norm),
-            decorrelate=False,
+            data=custom_fingerprinter(data, fingerprinter, norm=self.norm),
+            decorrelate=decorrelate_threshold,
             active_values=active_values
         )
     
@@ -67,13 +67,13 @@ class ChemeleonEncoding(MolecularEncoding):
         self.target_variance = target_variance
         self.norm = norm
     
-    def build_parameter(self, param_name: str, values: List, active_values: List) -> CustomDiscreteParameter:
+    def build_parameter(self, param_name: str, values: List, active_values: List, decorrelate_threshold: float = 0.7) -> CustomDiscreteParameter:
         data = {val: val for val in values}
         fingerprinter = PretrainedWrapper(CheMeleonFingerprint)
         return CustomDiscreteParameter(
             name=param_name,
-            data=custom_PCA_fingerprinter(data, fingerprinter, target_variance=self.target_variance, norm=self.norm),
-            decorrelate=False,
+            data=custom_fingerprinter(data, fingerprinter, norm=self.norm),
+            decorrelate=decorrelate_threshold,
             active_values=active_values
         )
     
@@ -84,7 +84,7 @@ class ChemeleonEncoding(MolecularEncoding):
 # Registry: maps encoding names to their classes
 _REGISTRY: Dict[str, type] = {
     "MORDRED": MordredEncoding,
-    "T5_BASE_CHEM": T5Encoding,
+    "T5CHEM": T5Encoding,
     "CHEMBERTA": ChemBertaEncoding,
     "CHEMELEON": ChemeleonEncoding,
 }

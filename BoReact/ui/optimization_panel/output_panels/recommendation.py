@@ -313,7 +313,7 @@ class RecommendationPanel(QWidget):
 
         is_tl_campaign = self._tl_mode in ["Naive", "Two-Phased"]
 
-        source_col = "campaign_type"
+        source_col = "campaign_role"
 
         # Build DataFrame from recs
         new_rows = []
