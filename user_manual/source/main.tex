@@ -1,0 +1,221 @@
+\documentclass[11pt, a4paper]{article}
+
+% Packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{fancyhdr}
+\usepackage{float}
+
+% Colors based on the UI (Pink and Teal)
+\definecolor{darkgray}{RGB}{80, 80, 80}
+
+% Hyperlink setup
+\hypersetup{
+    colorlinks=false,
+}
+
+% Section formatting
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}[\titlerule]
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{}
+
+% Header/Footer
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{BOReact Manual}
+\lhead{User Guide}
+\rfoot{Page \thepage}
+
+\title{\textbf{\Huge BOReact}\\ \large Bayesian Optimization for Chemical Processes \\ \normalsize User Manual}
+\author{BOReact Development Team}
+\date{October 13, 2026}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Introduction}
+Welcome to \textbf{BOReact}, a graphical user interface (GUI) software designed for Bayesian Optimization of chemical processes. This manual guides you through the complete workflow: from loading experimental data to configuring the search space and saving the next set of recommended experiments.
+
+\section{Loading Experimental Data}
+When you first open BOReact, the interface is in its initial state, waiting for data.
+
+\begin{figure}[H]
+    \centering
+    % Replace 'main_empty.png' with your actual filename for the empty interface
+    \includegraphics[width=0.6\textwidth]{main_empty.png}
+    \caption{The BOReact interface in its initial empty state.}
+    \label{fig:empty_interface}
+\end{figure}
+
+\subsection{Importing the File}
+\begin{enumerate}
+    \item Locate the \textbf{Experimental data} panel at the top.
+    \item Click the \textbf{Browse...} button.
+    \item Select your Excel file (supported formats: \texttt{.xlsx}, \texttt{.xls}).
+\end{enumerate}
+
+Once loaded, the panel will display the file name, the number of rows and columns, and lists the detected \textbf{Targets} and \textbf{Parameters}.
+
+\section{Preview and Column Selection}
+To define which columns are inputs (parameters) and which are outputs (targets), you must use the Preview feature.
+
+\begin{enumerate}
+    \item Click the \textbf{Preview} button (next to Browse).
+    \item A new window titled \textbf{Preview \& Select Columns} will open.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{preview_panel.png}
+    \caption{The Preview \& Select Columns window.}
+    \label{fig:preview_panel}
+\end{figure}
+
+\subsection{Selecting Parameters and Targets}
+The window is divided into two subpanels:
+\begin{itemize}
+    \item \textbf{Parameters (Left):} Check the boxes next to the columns you want to use as input variables (e.g., \texttt{T\_sw}, \texttt{Q\_sw}).
+    \item \textbf{Targets (Right):} Check the box next to the column you want to optimize (e.g., \texttt{d\_pH}).
+\end{itemize}
+
+\subsection{Defining Parameter Categories}
+When selecting your parameters in the Preview window, you must assign a category to each variable using the dropdown menu. BOReact supports three distinct parameter types:
+
+\begin{description}
+    \item[Discrete:] Numeric variables that vary over a defined range (e.g., flow rate). You will specify the minimum, maximum, and step size to create a discrete grid of values.
+    \item[Categorical:] Distinct, non-continuous values. These can be text labels (e.g., chemical names, solvent types) or specific numeric values you wish to test exclusively (e.g., testing only temperatures 5, 13, and 37).
+    \item[Molecular:] Used when optimizing chemical structures. You will provide SMILES strings representing the molecules to be tested.
+\end{description}
+
+\paragraph{Parameter Representations}
+Because machine learning models require numerical inputs, categorical and molecular parameters must be transformed into numerical representations (encodings) before being passed to the optimization model:
+
+\begin{itemize}
+    \item \textbf{Categorical Representations:} BOReact uses \textbf{one-hot encoding}. This converts a categorical variable into a binary vector where the length equals the total number of choices. A value of $1$ indicates the presence of that specific category, while $0$ indicates its absence.
+    \item \textbf{Molecular Representations:} Because SMILES strings are complex text representations, a simple one-hot encoding is insufficient. Instead, BOReact employs advanced molecular encoders (such as MORDRED, T5, or GNNs, as detailed in the \textit{Advanced Settings} section) to map each molecule into a dense numerical vector that captures its underlying chemical and structural characteristics.
+\end{itemize}
+
+Once your parameters and categories are configured, click \textbf{Confirm} to return to the main screen.
+
+\section{Setting Up the Grid Space}
+After confirming your selection, the main interface updates to show the \textbf{Parameter search space} table.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\textwidth]{main_populated.png}
+    \caption{The main interface after data is loaded and parameters are configured.}
+    \label{fig:populated_interface}
+\end{figure}
+
+\subsection{Configuring Discrete Parameters}
+For parameters set as \textit{Discrete}, you must define the grid bounds in the table:
+\begin{itemize}
+    \item \textbf{Min:} The lower bound of the search space.
+    \item \textbf{Max:} The upper bound of the search space.
+    \item \textbf{Step:} The increment size (e.g., a step of 5.00 means the optimizer considers 0, 5, 10, 15...).
+\end{itemize}
+
+\subsection{Configuring Categorical Parameters}
+For \textit{Categorical} variables (listed under "Categorical parameters" in the main view), you do not set a range. Instead, you will type the specific values you want to test (e.g., 5, 13, 37) or select them from the list.
+
+\section{Advanced and Target Settings}
+Before running the optimization, configure the final settings at the bottom of the main screen.
+
+\subsection{Advanced Settings}
+This panel controls the core optimization strategy. Configuring these settings correctly ensures efficient exploration of your experimental space and tailored recommendations for your specific chemical system.
+
+\subsubsection{Batch Size}
+The number of experimental conditions to recommend simultaneously (e.g., 3). 
+
+\subsubsection{Recommender}
+Select the underlying algorithm that proposes new experiments:
+\begin{itemize}
+    \item \textbf{Random:} Selects parameters purely at random. Best used for the very first iteration to establish a baseline without any prior assumptions.
+    \item \textbf{LHS (Latin Hypercube Sampling):} A statistical space-filling method that ensures the initial parameter space is covered evenly and efficiently. Highly recommended for the first 5--10 experiments (a ``cold start'') before switching to Bayesian optimization.
+    \item \textbf{Bayesian:} The core BO engine. Uses a Gaussian Process (GP) Regressor to build a probabilistic surrogate model of your system, balancing the exploration of unknown areas and the exploitation of known good results.
+\end{itemize}
+
+\subsubsection{Acquisition Function}
+The acquisition function is used to select the most promising evaluations to perform next. It uses the GP model's predictions and uncertainty estimates to calculate a score for every possible experiment, deciding which one to run next. Select the function that best matches your optimization goal:
+\begin{itemize}
+    \item \textbf{qLogEI (Log Expected Improvement):} The default and most robust choice for \textbf{single-objective} optimization. It naturally balances exploration and exploitation. The logarithmic transformation ensures numerical stability, which is especially helpful when dealing with noisy experimental data.
+    \item \textbf{UCB (Upper Confidence Bound):} Another \textbf{single-objective} option. It allows you to explicitly tune the trade-off between exploration and exploitation via a weighting parameter ($\kappa$). A higher $\kappa$ encourages the model to explore highly uncertain regions.
+    \item \textbf{qLogNParEGO:} Designed for \textbf{multi-objective} optimization. It handles conflicting targets by converting them into a single score using random weighted combinations (Chebyshev scalarization). It is computationally efficient and excellent for finding a diverse set of Pareto-optimal solutions.
+    \item \textbf{qLogNEHVI (Noisy Expected Hypervolume Improvement):} The state-of-the-art for \textbf{multi-objective} optimization. Instead of scalarizing, it directly calculates and maximizes the ``hypervolume'' (the multidimensional space dominated by your current best results).
+\end{itemize}
+
+\subsubsection{Molecular Encoder}
+If your parameter space includes molecular structures (input as SMILES strings), the software must convert these text representations into numerical vectors that the Gaussian Process can process. Select the encoding strategy that fits your data:
+\begin{itemize}
+    \item \textbf{MORDRED:} A traditional, fast, and interpretable method that calculates a wide set of predefined molecular descriptors (e.g., molecular weight, ring counts, topological indices). 
+    \item \textbf{T5\_BASE\_CHEM:} A large language model (LLM) built on the T5 backbone and fine-tuned on chemical data. It treats SMILES strings like a language, capturing complex sequential patterns and chemical syntax.
+    \item \textbf{CHEMBERTA:} A transformer-based model built on the RoBERTa architecture. It provides robust, general-purpose chemical representations and excels at capturing contextual relationships within the SMILES string.
+    \item \textbf{CHEMELEON:} A molecular foundation model based on Graph Neural Networks (GNNs). Instead of reading SMILES as flat text, it understands the actual topological graph of the molecule (atoms as nodes, bonds as edges).
+\end{itemize}
+
+\subsubsection{Transfer Learning}
+If you have historical data from similar (but not identical) experiments, transfer learning can accelerate convergence, reducing the number of new experiments needed.
+\begin{itemize}
+    \item \textbf{Naive:} Directly pool historical observations with your new experimental data to initialize the model. This is simple and fast, but may cause ``negative transfer'' (worse performance) if the historical data is too dissimilar to the current task.
+    \item \textbf{Two-Phase:} It first uses historical data to pre-train or inform the model's latent space, and then fine-tunes specifically on the current task (using a TaskParameter approach). This mitigates negative transfer and is highly recommended when historical and current experimental domains differ slightly.
+\end{itemize}
+
+BOReact supports two distinct transfer learning scenarios, depending on whether you have already collected data for your new experimental campaign.
+
+\textbf{Scenario 1: Starting a New Campaign (Only Historical Data Available)}
+If you are initiating a new campaign and only possess data from an old campaign, follow these steps:
+\begin{enumerate}
+    \item Import the Excel file containing the historical data.
+    \item Adjust the parameter search space. For categorical or molecular parameters, add the new values you intend to test and deactivate the older values.
+    \item In the \textbf{Advanced Settings}, select the \textbf{Naive} option for transfer learning. (Note: You may select \textbf{Two-Phase}, but the software will automatically revert to \textbf{Naive} if you have not yet collected a minimum of 5 experiments for the new campaign).
+    \item Once you run the optimization and click \textbf{Save Data}, the software will automatically append a new column named \texttt{campaign\_type} to your Excel file.
+\end{enumerate}
+This new column assigns the label ``target'' to the new experimental conditions and ``source'' to the historical data. This metadata is crucial, as it informs the surrogate model which data points belong to the current task and which belong to the historical source.
+
+\textbf{Scenario 2: Continuing a Campaign (Data from Both Campaigns Available)}
+If you already have experimental results from both the old and new campaigns, the workflow changes slightly:
+\begin{enumerate}
+    \item Before loading the data, you must manually add the \texttt{campaign\_type} column to your Excel file. Assign the value ``source'' to the old data rows and ``target'' to the new data rows.
+    \item As in the first scenario, carefully configure your parameter search space. Ensure you actively select the new values to be explored and deactivate the parameter values that were exclusively used in the old campaign.
+\end{enumerate}
+
+
+\subsection{Target Settings}
+The software is capable of both single- and multi-objective optimization. In the Target Settings panel, select your target variable(s) (e.g., \texttt{d\_pH}) and specify whether the goal is to \textbf{Maximize} or \textbf{Minimize} each one. Multi-objective optimization is recommended when your goals are in conflict (e.g., maximizing yield while minimizing cost), as the model will evaluate the trade-offs and identify the optimal Pareto front.
+
+\section{Running and Recommendations}
+Once all settings are configured, click the pink \textbf{Run} button.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{recommendation_panel.png}
+    \caption{The Next Experiment Recommendation panel.}
+    \label{fig:recommendation_panel}
+\end{figure}
+
+\subsection{Viewing Recommendations}
+The \textbf{Next Experiment Recommendation} panel will appear.
+\begin{itemize}
+    \item \textbf{Tabs (Rec 1, Rec 2, Rec 3):} If your batch size is greater than 1, you can switch between tabs to view the different suggested experimental conditions.
+    \item \textbf{Parameter Cards:} Each card displays the recommended value for a specific parameter (e.g., \texttt{Q\_sw}: 55.00, \texttt{Q\_rinse}: 70.00).
+\end{itemize}
+
+\subsection{Saving Data}
+To proceed with the experiments:
+\begin{enumerate}
+    \item Review the recommended values.
+    \item Click the \textbf{Save Data} button (top right of the recommendation panel).
+    \item This action exports the next set of conditions directly to your initial Excel file, ready for the next round of experiments.
+\end{enumerate}
+
+\end{document}
