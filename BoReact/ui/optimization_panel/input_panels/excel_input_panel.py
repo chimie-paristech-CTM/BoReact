@@ -677,6 +677,46 @@ class _ExcelPreviewDialog(QDialog):
             if resp == QMessageBox.StandardButton.No:
                 params = [p for p in params if p not in targets]
 
+        # Empty cells
+        selected_cols = list(set(params + targets))
+        empty_cells_info = []
+        
+        for col in selected_cols:
+            empty_count = self._df[col].isna().sum()
+            if empty_count > 0:
+                empty_cells_info.append((col, empty_count))
+        
+        if empty_cells_info:
+            msg_parts = [
+                "<b>The selected columns contain empty cells:</b>",
+                ""
+            ]
+            for col_name, count in empty_cells_info:
+                msg_parts.append(f"  • <b>{col_name}</b>: {count} empty cell(s)")
+            
+            msg_parts.extend([
+                "",
+                "<b>Please fill in all missing values in the Excel file before proceeding.</b>",
+                "Empty cells can cause critical errors during the optimization process."
+            ])
+            
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Critical)
+            msg.setWindowTitle("Empty Cells Detected")
+            msg.setText("<b>Configuration blocked</b>")
+            msg.setInformativeText("<br>".join(msg_parts))
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            msg.setStyleSheet("""
+                QMessageBox {
+                    background-color: white;
+                }
+                QMessageBox QLabel {
+                    color: #333;
+                    font-size: 12px;
+                }
+            """)
+            msg.exec()
+            return  
 
         # Build param_types for checked params
         param_types: Dict[str, str] = {}
