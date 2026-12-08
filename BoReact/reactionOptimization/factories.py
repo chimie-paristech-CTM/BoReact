@@ -8,10 +8,11 @@ from baybe.priors.basic import GammaPrior
 from baybe.objectives import SingleTargetObjective, ParetoObjective
 from baybe.targets import NumericalTarget
 from baybe.acquisition import qLogExpectedImprovement, qLogNoisyExpectedHypervolumeImprovement, qLogNParEGO, UpperConfidenceBound
-from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter
+from baybe.parameters import NumericalDiscreteParameter, CategoricalParameter, CategoricalEncoding, CustomDiscreteParameter, SubstanceParameter, TaskParameter
 
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType
 from BoReact.reactionOptimization.molecular_encodings.implementations import get_encoding
+from BoReact.utils import canonicalize
 
 # Empirically fitted linear model: l_mean = SLOPE * sqrt(n_dim) + INTERCEPT
 _LENGTHSCALE_SLOPE     = 0.4
@@ -35,10 +36,6 @@ _ACQ_FUNCTION_MAP = {
     "UCB": UpperConfidenceBound
 }
 
-_ACQ_FUNCTION_PARAM_KEY = {
-    "UCB": "beta"
-}
-
 class AdaptiveKernelFactory(KernelFactory):
     """
     Builds a ScaleKernel wrapping a base kernel (Matern or RBF) whose
@@ -48,7 +45,7 @@ class AdaptiveKernelFactory(KernelFactory):
     so each parameter group has roughly equal influence without full ARD.
     """
 
-    def __init__(self, n_dim=None, kernel_name_user='matern'):
+    def __init__(self, kernel_name_user='matern'):
         self.n_dim = None
         self.kernel_name_user = kernel_name_user
     
@@ -130,7 +127,7 @@ class ParameterFactory:
         ``opt_params`` extended with the target column names.
     """
 
-    def __init__(self, parameters: List) -> None:
+    def __init__(self, parameters: List, transfer_learning) -> None:
         self._parameters: List       = parameters
 
         self._param_vars:   List                  = []
@@ -178,6 +175,11 @@ class ParameterFactory:
     def numeric_params(self) -> Set[str]:
         """Names of parameters treated as numerical discrete grids."""
         return self._numeric_params
+
+    @property
+    def task_params(self) -> Set[str]:
+        """Names of parameters treated as TaskParameters."""
+        return self._task_params
     
     @property
     def opt_params(self) -> List[str]:
@@ -203,6 +205,7 @@ class ParameterFactory:
             ParameterType.MOLECULAR:   self._build_molecular,
             ParameterType.CATEGORICAL: self._build_categorical,
             ParameterType.DISCRETE:    self._build_discrete,
+            ParameterType.TASK:        self._build_task,
         }
 
         builder = builders.get(opt_param.param_type)
@@ -216,7 +219,8 @@ class ParameterFactory:
 
     def _build_molecular(self, opt_param) -> tuple:
         vals = np.array(opt_param.values, dtype=object)
-    
+        vals = canonicalize(vals)
+        
         # Get the appropriate encoding (simple, no if-else)
         encoding = get_encoding(
             opt_param.encoder,
@@ -224,7 +228,7 @@ class ParameterFactory:
         )
     
         # Build parameter using the encoding
-        param_obj = encoding.build_parameter(opt_param.param_name, vals)
+        param_obj = encoding.build_parameter(opt_param.param_name, vals, active_values=opt_param.active)
         return param_obj, vals
 
     def _build_categorical(self, opt_param) -> tuple:
@@ -261,6 +265,17 @@ class ParameterFactory:
             values=list(vals),
             tolerance=float(step) / 10.0,
         )
+        return param_obj, vals
+
+    def _build_task(self, opt_param) -> tuple:
+        vals_raw = opt_param.values
+        vals = np.array(vals_raw, dtype=object)
+        param_obj = TaskParameter(
+            name=opt_param.param_name,
+            values=["source", "target"],
+            active_values=["target"],
+        )
+
         return param_obj, vals
 
     # ------------------------------------------------------------------

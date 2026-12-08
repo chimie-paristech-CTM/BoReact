@@ -1,14 +1,26 @@
 # Changelog
 
+## v1.0.3
+### 🚀 New Features
+- Added full support for transfer learning workflows.
+- Non-canonical SMILES strings are now automatically converted to their canonical form internally.
+
+### 🐛 Bug Fixes
+- Added comprehensive data validation when loading Excel files.
+- Fixed issues with display settings persistence in the user interface.
+
+### 📦 Notes
+- Built with Python 3.13 and PyInstaller.
+
 ## v1.0.2
 ### 🚀 New Features
-- Added support for user-selectable acquisition functions
+- Added support for user-selectable acquisition functions.
 
 ### 🐛 Bug Fixes
 - N/A
 
 ### 📦 Notes
-- Built with Python 3.13 and PyInstaller
+- Built with Python 3.13 and PyInstaller.
 
 ## v1.0.1
 ### 🚀 New Features
@@ -19,4 +31,4 @@
 - N/A
 
 ### 📦 Notes
-- Built with Python 3.13 and PyInstaller
+- Built with Python 3.13 and PyInstaller.

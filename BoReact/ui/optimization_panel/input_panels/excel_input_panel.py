@@ -440,7 +440,12 @@ class _ExcelPreviewDialog(QDialog):
             combo.addItems(["Discrete", "Categorical", "Molecular"])
 
             prev = self._initial_types.get(col, "discrete")
-            combo.setCurrentText("Categorical" if prev.startswith("cat") else "Discrete")
+            type_map = {
+                "categorical": "Categorical",
+                "molecular": "Molecular",
+                "discrete": "Discrete"
+            }
+            combo.setCurrentText(type_map.get(prev.lower(), "Discrete"))
 
             self.params_tree.setItemWidget(item, 2, combo)
 
@@ -663,6 +668,7 @@ class _ExcelPreviewDialog(QDialog):
         if len(params) == 0:
             QMessageBox.warning(self, "Missing parameters", "Please select at least one parameter column.")
             return
+        
         if any(map( lambda v: v in targets, params)):
             resp = QMessageBox.question(
                 self, "Target also in parameters?",
@@ -672,6 +678,62 @@ class _ExcelPreviewDialog(QDialog):
             if resp == QMessageBox.StandardButton.No:
                 params = [p for p in params if p not in targets]
 
+        selected_cols = list(set(params + targets))
+        errors = []
+        
+        for col in selected_cols:
+            empty_indices = self._df[self._df[col].isna()].index.tolist()
+            if empty_indices:
+                excel_rows = ", ".join([str(i + 2) for i in empty_indices[:5]])
+                if len(empty_indices) > 5:
+                    excel_rows += f" and {len(empty_indices) - 5} more"
+                errors.append(f"• <b>{col}</b>: {len(empty_indices)} empty cell(s) <br>&nbsp;&nbsp;&nbsp;&nbsp;<i>(e.g., Excel row(s): {excel_rows})</i>")
+        
+        for target in targets:
+            is_not_na = ~self._df[target].isna()
+            is_not_numeric = pd.to_numeric(self._df[target], errors='coerce').isna()
+            invalid_mask = is_not_na & is_not_numeric
+            
+            invalid_indices = self._df[invalid_mask].index.tolist()
+            if invalid_indices:
+                excel_rows = ", ".join([str(i + 2) for i in invalid_indices[:5]])
+                if len(invalid_indices) > 5:
+                    excel_rows += f" and {len(invalid_indices) - 5} more"
+                
+                invalid_vals = self._df.loc[invalid_indices, target].astype(str).str.strip().unique()
+                vals_display = ", ".join([f"'{v}'" for v in invalid_vals[:3]])
+                if len(invalid_vals) > 3:
+                    vals_display += " etc."
+                    
+                errors.append(f"• <b>{target}</b>: {len(invalid_indices)} non-numerical value(s) found (e.g., {vals_display}) <br>&nbsp;&nbsp;&nbsp;&nbsp;<i>(Excel row(s): {excel_rows})</i>")
+        
+        if errors:
+            msg_parts = [
+                "<b>Data validation failed for the selected columns:</b>",
+                ""
+            ] + errors + [
+                "",
+                "<b>Please correct these issues in your Excel file and reload it.</b>",
+                "Targets must be strictly numerical, and no selected column can contain empty cells."
+            ]
+            
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Critical)
+            msg.setWindowTitle("Data Validation Error")
+            msg.setText("<b>Configuration blocked</b>")
+            msg.setInformativeText("<br>".join(msg_parts))
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            msg.setStyleSheet("""
+                QMessageBox {
+                    background-color: white;
+                }
+                QMessageBox QLabel {
+                    color: #333;
+                    font-size: 12px;
+                }
+            """)
+            msg.exec()
+            return  
 
         # Build param_types for checked params
         param_types: Dict[str, str] = {}

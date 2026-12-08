@@ -53,3 +53,8 @@ def update_cache(filepath: str, cfg: dict):
 class AcqFuncClass:
     name: str
     param: Dict[str, float] = field(default_factory=dict)
+
+@dataclass
+class TransferLearningClass:
+    name: str
+    param: Dict[str, float] = field(default_factory=dict)

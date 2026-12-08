@@ -38,6 +38,7 @@ from PySide6.QtGui import (
     QFont,
     QPainter,
     QDoubleValidator,
+    QIntValidator,
     QRegularExpressionValidator,
     QGuiApplication,
 )

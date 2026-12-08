@@ -26,7 +26,7 @@ from baybe import Campaign
 from BoReact.reactionOptimization.dataclasses import OptimizationParameter, ParameterType, recommenderBO
 from BoReact.reactionOptimization.factories import AdaptiveKernelFactory, ObjectiveFactory, ParameterFactory
 import logging
-
+from rdkit import Chem
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class BayesianOptimizer:
 
     def __init__(self, parameters: List[OptimizationParameter], experimental_data: Path = None, \
                  recommender: recommenderBO = recommenderBO.BAYESIAN, target_objectives: Dict[str, str] = {}, \
-                 acquisition_function = None):
+                 acquisition_function = None, transfer_learning = None):
         
         """Initalize bayesian optimizer for target optimization.
 
@@ -49,15 +49,15 @@ class BayesianOptimizer:
         self.target_objectives: Dict[str, str] = target_objectives
         self.target_names = list(target_objectives.keys())
         self.multi_BO = len(self.target_names) > 1
+        self.tl = transfer_learning
 
         # Set up parameter factory to build BayBE parameters and search space
-        param_factory = ParameterFactory(parameters=self._parameters)
+        param_factory = ParameterFactory(parameters=self._parameters, transfer_learning=self.tl)
         self.numeric_params = param_factory.numeric_params
         self.categorical_params = param_factory.categorical_params
         self.molecular_params = param_factory.molecular_params
         self.opt_params = param_factory.opt_params
         self.param_values = param_factory.param_values
-        
         # Keep list with target appended (handy for slicing)
         self.opt_params_with_target = self.opt_params + self.target_names
         
@@ -74,6 +74,7 @@ class BayesianOptimizer:
         self.objective =objective_factory.return_objective()
         self.acquisition = objective_factory.return_acquisition_function(acquisition_function)
         print(f"Acquisition function: {self.acquisition.abbreviation}")
+        print(f"Transfer Learning: {self.tl}")
 
         # Set up your surrogate and acquisition
         self.surrogate  = GaussianProcessSurrogate(
@@ -89,7 +90,7 @@ class BayesianOptimizer:
         recommender=self.recommender,
         objective=self.objective,
         )
-
+        
         # 6) Measurement history we’ll use for plots (copy kept locally for convenience)
         self.experimental_opt_df: pd.DataFrame = pd.DataFrame(columns=self.opt_params_with_target)
 
@@ -98,15 +99,18 @@ class BayesianOptimizer:
             try:
                 df_in = pd.read_excel(experimental_data)
                 cols = [c for c in self.opt_params_with_target if c in df_in.columns]
+
+                for param in self._parameters:
+                    if hasattr(param, 'param_type') and str(param.param_type).lower() == "parametertype.molecular":
+                        if param.param_name in df_in.columns:
+                            df_in[param.param_name] = df_in[param.param_name].apply(self._get_canonical_smiles)
                 
                 df_in = df_in[cols].dropna(how="any")
-               
+                
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
-                    self.campaign.add_measurements(
-                        self.experimental_opt_df, numerical_measurements_must_be_within_tolerance=False
-                    )
+                    self.campaign.add_measurements(self.experimental_opt_df, numerical_measurements_must_be_within_tolerance=False)
             except Exception as e:
                 logger.warning("Failed to read initial experimental data: %s", e)
 
@@ -607,3 +611,17 @@ class BayesianOptimizer:
                 out.append({"params": params})
 
         return out
+
+    @staticmethod
+    def _get_canonical_smiles(smi: str) -> Optional[str]:
+        """Attempt to canonicalize a SMILES string. Returns None if invalid."""
+        if pd.isna(smi) or not str(smi).strip():
+            return None
+        try:
+            mol = Chem.MolFromSmiles(str(smi))
+            if mol is not None:
+                return Chem.MolToSmiles(mol)
+        except Exception:
+            pass
+        return None
+    

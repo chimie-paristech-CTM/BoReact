@@ -4,10 +4,12 @@ from typing import Dict, List, Optional, Tuple
 import math
 
 import pandas as pd
+from rdkit import Chem
 from BoReact.ui.qt import Qt, Signal
 from BoReact.ui.qt import (
     QWidget, QVBoxLayout, QGroupBox, QLabel, QGridLayout, QDoubleSpinBox,
-    QSizePolicy, QHBoxLayout, QLineEdit, QToolButton, QPushButton, QCheckBox
+    QSizePolicy, QHBoxLayout, QLineEdit, QToolButton, QPushButton, QCheckBox,
+    QMessageBox
 )
 
 # Palette (primary: deep violet/blue, secondary: teal) + subtle variants
@@ -54,6 +56,10 @@ class BayesianParamPanel(QWidget):
         self._cat_rows: Dict[str, Dict[str, object]] = {}
         self._mol_rows: Dict[str, Dict[str, object]] = {}
         self._param_types: Dict[str, str] = {}
+        
+        # Flag to prevent spamming the large space warning on every spinbox tick
+        self._warned_large_space = False 
+        
         self._build_ui()
 
     def _build_ui(self):
@@ -110,6 +116,12 @@ class BayesianParamPanel(QWidget):
         self.mol_layout = QVBoxLayout()
         self.mol_layout.setSpacing(3)
         v.addLayout(self.mol_layout)
+
+        # --- Search space size label ---
+        self.space_size_lbl = QLabel()
+        self.space_size_lbl.setWordWrap(True)
+        self.space_size_lbl.setStyleSheet("font-size:11px; color:#333; font-weight:bold; margin-top:8px;")
+        v.addWidget(self.space_size_lbl)
 
         root.addWidget(self.box)
         root.addStretch(1)
@@ -519,10 +531,76 @@ class BayesianParamPanel(QWidget):
     def _on_any_value_changed(self, *_):
         self._emit_validity_and_space()
 
+    def _calculate_space_size(self, space: Dict) -> int:
+        """Calculate the combinatorial size of the search space."""
+        total_size = 1
+        
+        # Discrete parameters
+        for name, bounds in space.get("discrete", {}).items():
+            vmin, vmax, vstep = bounds["min"], bounds["max"], bounds["step"]
+            if vstep <= 0 or vmin >= vmax:
+                break
+            count = math.floor((vmax - vmin) / vstep) + 1
+            total_size *= count
+            if total_size > 1e9:  # Prevent overflow
+                return int(total_size)
+                
+        # Categorical parameters
+        for name, entries in space.get("categorical", {}).items():
+            active_count = sum(1 for _, active in entries if active)
+            if active_count == 0:
+                active_count = 1
+            total_size *= active_count
+            if total_size > 1e9:
+                return int(total_size)
+                
+        # Molecular parameters
+        for name, entries in space.get("molecular", {}).items():
+            active_count = sum(1 for _, active in entries if active)
+            if active_count == 0:
+                active_count = 1
+            total_size *= active_count
+            if total_size > 1e9:
+                return int(total_size)
+                
+        return int(total_size)
+
     def _emit_validity_and_space(self):
         ok = self.has_valid_space()
         self.validityChanged.emit(ok)
-        self.spaceEdited.emit(self.get_space())
+        
+        space = self.get_space()
+        self.spaceEdited.emit(space)
+        
+        # Calculate and display space size
+        size = self._calculate_space_size(space)
+        if size == 0:
+            self.space_size_lbl.setText("Search space: Invalid bounds or no active values")
+            self.space_size_lbl.setStyleSheet("font-size:11px; color:#EF4444; font-weight:bold; margin-top:8px;")
+        else:
+            self.space_size_lbl.setText(f"Hypothetical search space: {size:,} combinations")
+            if size > 300000:
+                self.space_size_lbl.setStyleSheet("font-size:11px; color:#EF4444; font-weight:bold; margin-top:8px;")
+                # Show popup warning only once when it crosses the threshold to avoid spam
+                if not self._warned_large_space:
+                    self._warned_large_space = True
+                    msg = QMessageBox(self)
+                    msg.setIcon(QMessageBox.Icon.Warning)
+                    msg.setWindowTitle("Large Search Space")
+                    msg.setText("<b>Warning: Large Search Space</b>")
+                    msg.setInformativeText(f"The hypothetical search space is {size:,} combinations, which is larger than 300,000. This may cause performance issues during optimization.")
+                    msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+                    msg.setStyleSheet("""
+                        QMessageBox { background-color: white; }
+                        QMessageBox QLabel { color: #333; font-size: 12px; }
+                    """)
+                    msg.exec()
+            else:
+                self.space_size_lbl.setStyleSheet("font-size:11px; color:#333; font-weight:bold; margin-top:8px;")
+                # Reset warning flag if the user adjusts bounds to go back under the threshold
+                if self._warned_large_space:
+                    self._warned_large_space = False
+
         for sp_min, sp_max, sp_step in self._rows.values():
             bad = (sp_min.value() >= sp_max.value()) or (sp_step.value() <= 0)
             style = "background-color: rgba(255,0,0,0.08);" if bad else ""
@@ -554,12 +632,64 @@ class BayesianParamPanel(QWidget):
     def get_molecular_space(self) -> Dict[str, List[tuple[str, bool]]]:
         """Return possible values for each molecular parameter as (value, active) pairs."""
         out: Dict[str, List[tuple[str, bool]]] = {}
+        changed_smiles: List[Tuple[str, str, str]] = []  # (param_name, old, new)
+        invalid_smiles: List[Tuple[str, str]] = []  # (param_name, invalid_smiles)
+
         for name, info in self._mol_rows.items():
             layout = info.get("content_layout")
             add_row = info.get("add_row")
             if isinstance(layout, QVBoxLayout) and isinstance(add_row, QWidget):
-                entries = self._collect_categorical_values_from_layout(layout, add_row)
+                entries = []
+
+                i = 0
+                while i < layout.count():
+                    item = layout.itemAt(i)
+                    w = item.widget()
+                    if not w or w is add_row:
+                        i += 1
+                        continue
+
+                    label = w.findChild(QLabel, "valueLabel")
+                    if not label:
+                        i += 1
+                        continue
+
+                    txt = label.text().strip()
+                    if not txt:
+                        i += 1
+                        continue
+
+                    try:
+                        mol = Chem.MolFromSmiles(txt)
+                        if mol is None:
+                            invalid_smiles.append((name, txt))
+                            layout.removeWidget(w)
+                            w.setParent(None)
+                            continue
+
+                        canon = Chem.MolToSmiles(mol)
+                    except Exception:
+                        invalid_smiles.append((name, txt))
+                        layout.removeWidget(w)
+                        w.setParent(None)
+                        continue
+                    
+                    if canon != txt:
+                        changed_smiles.append((name, txt, canon))
+                        label.setText(canon)
+                        label.setToolTip(canon)
+
+                    chk = w.findChild(QCheckBox, "activeCheck")
+                    active = chk.isChecked() if chk is not None else True
+                    entries.append((canon, active))
+                    i += 1
+
                 out[name] = entries
+
+        # Show warnings if any changes were made
+        if changed_smiles or invalid_smiles:
+            self._show_smiles_warning(changed_smiles, invalid_smiles)
+
         return out
 
     def get_space(self) -> Dict[str, Dict]:
@@ -670,3 +800,43 @@ class BayesianParamPanel(QWidget):
             self._build_categorical_param(name, vals, is_molecular=True)
 
         self._emit_validity_and_space()
+
+    def _show_smiles_warning(
+        self, 
+        changed: List[Tuple[str, str, str]], 
+        invalid: List[Tuple[str, str]]
+    ):
+        """Show a warning dialog about SMILES canonicalization."""
+        msg_parts = []
+        
+        if changed:
+            msg_parts.append("<b>Non-canonical SMILES were converted to canonical form:</b>")
+            for param_name, old, new in changed[:5]:  # Show first 5
+                msg_parts.append(f"  • <i>{param_name}</i>: <code>{old}</code> → <code>{new}</code>")
+            if len(changed) > 5:
+                msg_parts.append(f"  <i>... and {len(changed) - 5} more</i>")
+            msg_parts.append("")
+        
+        if invalid:
+            msg_parts.append("<b>Invalid SMILES were removed:</b>")
+            for param_name, invalid_smi in invalid[:5]:  # Show first 5
+                msg_parts.append(f"  • <i>{param_name}</i>: <code>{invalid_smi}</code>")
+            if len(invalid) > 5:
+                msg_parts.append(f"  <i>... and {len(invalid) - 5} more</i>")
+        
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle("SMILES Validation")
+        msg.setText("<b>SMILES strings were modified</b>")
+        msg.setInformativeText("<br>".join(msg_parts))
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        msg.setStyleSheet("""
+            QMessageBox {
+                background-color: white;
+            }
+            QMessageBox QLabel {
+                color: #333;
+                font-size: 12px;
+            }
+        """)
+        msg.exec()

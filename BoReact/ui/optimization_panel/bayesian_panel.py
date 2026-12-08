@@ -1,8 +1,8 @@
 from BoReact.ui.qt import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QScrollArea, QGroupBox,
-    QLabel, QPushButton, QSizePolicy, QMessageBox
+    QLabel, QPushButton, QSizePolicy, QMessageBox, QLineEdit
 )
-from BoReact.ui.qt import Qt, QEvent, Signal, QThread
+from BoReact.ui.qt import Qt, QEvent, Signal, QThread, QDialog
 from BoReact.ui.qt import QPixmap
 
 import pandas as pd
@@ -198,13 +198,6 @@ class BayesianOptPanel(QWidget):
         icon_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         hl.addWidget(icon_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        # title_lbl = QLabel(title_text)
-        # f = title_lbl.font()
-        # f.setPointSize(f.pointSize() + 6)
-        # f.setBold(True)
-        # title_lbl.setFont(f)
-        # hl.addWidget(title_lbl)
-
         return w
 
     # ──────────────────────────────────────────────────────────────────────
@@ -276,37 +269,103 @@ class BayesianOptPanel(QWidget):
 
         target_name = cfg["target_columns"]
 
-        encoder_map = advanced_cfg.get("enc_types")
+        encoder_map = advanced_cfg.get("enc_types", {})
         acq_func = advanced_cfg.get("acq_func")
         batch_size = advanced_cfg.get("batch_size", 1)
         recommender = self.parse_recommender(advanced_cfg.get("recommender", "bayesian"))
-
+        transfer_learning = advanced_cfg.get("transfer_learning")
+         
         self.experimental_data = cfg["file_path"]
-        df_in = pd.read_excel(self.experimental_data) # Input dataframe
-        df_in = df_in[target_name].dropna().reset_index(drop=True) # Remove empty rows
+        
+        # --- Read full dataframe to check campaign_role before filtering ---
+        df_full = pd.read_excel(self.experimental_data)
+        
+        new_experiments_count = 0
+        if 'campaign_role' in list(df_full.columns):
+            if 0 in df_full['campaign_role'].values:
+                df_full = df_full.replace({'campaign_role': {0:'source', 1:'target'}})
+                df_full.to_excel(self.experimental_data, index=False)
+            new_experiments_count = (df_full['campaign_role'] == 'target').sum()
+            print(f"NUMBER OF NEW EXPERIMENTS {new_experiments_count}")
+            
+        df_in = df_full[target_name].dropna().reset_index(drop=True)
 
+        # --- Transfer Learning Context Check & Fallback Scenarios ---
+        task_parameter = None
+        tl_warning_msg = None
+        
+        if transfer_learning:
+            # Safely extract name and value whether it's an object or a dict
+            tl_name = getattr(transfer_learning, 'name', None) or (transfer_learning.get('name') if isinstance(transfer_learning, dict) else None)
+            tl_value = getattr(transfer_learning, 'param', None) or (transfer_learning.get('value') if isinstance(transfer_learning, dict) else None)
+            
+            if tl_name == "Two-Phased" and tl_value is not None:
+                total_experiments = len(df_in)
+                
+                if new_experiments_count <= tl_value:
+                    tl_warning_msg = (
+                        f"Insufficient total data for Two-Phased Transfer Learning.<br><br>"
+                        f"You have <b>{new_experiments_count}</b> experiments of the new campaign, but more than <b>{tl_value}</b> are required.<br>"
+                        f"The system will automatically switch to <b>Naive Transfer Learning</b>."
+                        f"The system will use a total of {total_experiments + new_experiments_count} experiments."
+                    )
+                    # Adjust the transfer_learning variable to indicate Naive mode for the backend
+                    if isinstance(transfer_learning, dict):
+                        transfer_learning['name'] = 'Naive'
+                    else:
+                        transfer_learning.name = 'Naive'
+                        
+                else:
+                    # Enough data for Two-Phased
+                    task_parameter = OptimizationParameter(param_name='campaign_role', param_type=ParameterType.TASK, values=['source', 'target'],
+                                                           active=['target'], task_parameter=True)
+                    
+        # Show warning if a fallback was triggered
+        if tl_warning_msg:
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Warning)
+            msg.setWindowTitle("Transfer Learning Fallback")
+            msg.setText(f"<span style='font-size:11pt; color:#333;'>{tl_warning_msg}</span>")
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+            
+            btn_ok = msg.button(QMessageBox.StandardButton.Ok)
+            btn_ok.setText("Understood")
+            
+            # Apply minimalistic modern styling
+            msg.setStyleSheet(f"""
+                QMessageBox {{ background-color: white; }}
+                QLabel {{ font-size: 11pt; color: #333333; }}
+                QPushButton {{
+                    background-color: {SECONDARY_LIGHT}; border: 1px solid {SECONDARY_DARK};
+                    border-radius: 5px; padding: 4px 10px; min-width: 70px; color: #333; font-size: 9pt;
+                }}
+                QPushButton:hover {{ background-color: {SECONDARY}; border: 1px solid {SECONDARY_DARK}; color: black; }}
+                QPushButton:pressed {{ background-color: {SECONDARY_DARK}; color: white; }}
+            """)
+            msg.exec()
 
         # Convert nested dict → (min, max, step) tuples expected by BayesianOptimizer
         discrete_params_dict = space_dict.get('discrete', {})
         parameter_optimization = [OptimizationParameter(param_name=p, param_type=ParameterType.DISCRETE, values=[v["min"], v["max"], v["step"]])  \
                                   for p, v in discrete_params_dict.items()]
         
-        # Convert nested categorical values
+        # Categorical
         cat_params_dict = space_dict.get('categorical', {})
-        parameter_optimization_cat = [OptimizationParameter(param_name=p, param_type=ParameterType.CATEGORICAL, values=[val for (val,act) in v],  \
-                                                            active=[val for (val,act) in v if act])
-                                    for p, v in cat_params_dict.items()]
+        parameter_optimization.extend([
+            self._build_optimization_param(p, v, ParameterType.CATEGORICAL) 
+            for p, v in cat_params_dict.items()
+        ])
         
-        parameter_optimization.extend(parameter_optimization_cat)
-        
-        # Convert nested molecular values
+        # Molecular
         mol_params_dict = space_dict.get('molecular', {})
-        parameter_optimization_mol = [OptimizationParameter(param_name=p, param_type=ParameterType.MOLECULAR, values=[val for (val,act) in v],  \
-                                                            active=[val for (val,act) in v if act], encoder=encoder_map[p])
-                                    for p, v in mol_params_dict.items()]
-        
-        parameter_optimization.extend(parameter_optimization_mol)
+        parameter_optimization.extend([
+            self._build_optimization_param(p, v, ParameterType.MOLECULAR, encoder_map.get(p)) 
+            for p, v in mol_params_dict.items()
+        ])
 
+        if task_parameter:
+            parameter_optimization.append(task_parameter)
+        
         # -------------------------------------------------------------
         # ERROR: No target values available and Bayesian recommender is selected
         # -------------------------------------------------------------
@@ -323,42 +382,19 @@ class BayesianOptPanel(QWidget):
                 "</span>"
             )
 
-            # One OK-button only
             msg.setStandardButtons(QMessageBox.StandardButton.Ok)
             ok_btn = msg.button(QMessageBox.StandardButton.Ok)
             ok_btn.setText("OK")
 
-            # Styled using your color palette
             msg.setStyleSheet(f"""
-                QMessageBox {{
-                    background-color: white;
-                }}
-
-                QLabel {{
-                    font-size: 11pt;
-                    color: #333333;
-                }}
-
+                QMessageBox {{ background-color: white; }}
+                QLabel {{ font-size: 11pt; color: #333333; }}
                 QPushButton {{
-                    background-color: {SECONDARY_LIGHT};
-                    border: 1px solid {SECONDARY_DARK};
-                    border-radius: 5px;
-                    padding: 4px 10px;
-                    min-width: 70px;
-                    color: #333;
-                    font-size: 9pt;
+                    background-color: {SECONDARY_LIGHT}; border: 1px solid {SECONDARY_DARK};
+                    border-radius: 5px; padding: 4px 10px; min-width: 70px; color: #333; font-size: 9pt;
                 }}
-
-                QPushButton:hover {{
-                    background-color: {SECONDARY};
-                    border: 1px solid {SECONDARY_DARK};
-                    color: black;
-                }}
-
-                QPushButton:pressed {{
-                    background-color: {SECONDARY_DARK};
-                    color: white;
-                }}
+                QPushButton:hover {{ background-color: {SECONDARY}; border: 1px solid {SECONDARY_DARK}; color: black; }}
+                QPushButton:pressed {{ background-color: {SECONDARY_DARK}; color: white; }}
             """)
 
             result = msg.exec()
@@ -398,41 +434,19 @@ class BayesianOptPanel(QWidget):
             # Apply minimalistic modern styling
             # ─────────────────────────────────────────────
             msg.setStyleSheet(f"""
-                QMessageBox {{
-                    background-color: white;
-                }}
-
-                QLabel {{
-                    font-size: 11pt;
-                    color: #333333;
-                }}
-
+                QMessageBox {{ background-color: white; }}
+                QLabel {{ font-size: 11pt; color: #333333; }}
                 QPushButton {{
-                    background-color: {SECONDARY_LIGHT};
-                    border: 1px solid {SECONDARY_DARK};
-                    border-radius: 5px;
-                    padding: 4px 10px;
-                    min-width: 70px;
-                    color: #333;
-                    font-size: 9pt;
+                    background-color: {SECONDARY_LIGHT}; border: 1px solid {SECONDARY_DARK};
+                    border-radius: 5px; padding: 4px 10px; min-width: 70px; color: #333; font-size: 9pt;
                 }}
-
-                QPushButton:hover {{
-                    background-color: {SECONDARY};
-                    border: 1px solid {SECONDARY_DARK};
-                    color: black;
-                }}
-
-                QPushButton:pressed {{
-                    background-color: {SECONDARY_DARK};
-                    color: white;
-                }}
+                QPushButton:hover {{ background-color: {SECONDARY}; border: 1px solid {SECONDARY_DARK}; color: black; }}
+                QPushButton:pressed {{ background-color: {SECONDARY_DARK}; color: white; }}
             """)
 
             result = msg.exec()
             if result == QMessageBox.StandardButton.Cancel:
                 return
-
 
         # 2) Call your main bayesian Optimization
         if cfg.get("file_path"):
@@ -444,12 +458,13 @@ class BayesianOptPanel(QWidget):
         self.worker = Worker(
             fn=main,
             kwargs=dict(
-                experimental_data= self.experimental_data,
+                experimental_data=self.experimental_data,
                 parameter_optimization=parameter_optimization,
                 batch_size=batch_size,
                 recommender_type=recommender,
                 target_objectives=target_objectives,
-                acquisition_function=acq_func
+                acquisition_function=acq_func,
+                transfer_learning=transfer_learning  # <--- Now contains 'Naive' if fallback triggered
             )
         )
         self.worker.moveToThread(self.thread)
@@ -507,3 +522,22 @@ class BayesianOptPanel(QWidget):
             return recommenderBO.LHS
         # default fallback
         return recommenderBO.BAYESIAN
+
+    @staticmethod
+    def _build_optimization_param(p, v, param_type, encoder=None):
+        """
+        Helper to build an OptimizationParameter, applying Transfer Learning 
+        task flags if conditions are met.
+        """
+
+        kwargs = {
+            'param_name': p,
+            'param_type': param_type,
+            'values': [val for val, _ in v],
+            'active': [val for val, act in v if act],
+        }
+        if encoder is not None:
+            kwargs['encoder'] = encoder
+            
+        return OptimizationParameter(**kwargs)
+        

@@ -10,7 +10,7 @@ from BoReact.ui.qt import (
 from BoReact.ui.qt import Qt, Signal
 
 import pandas as pd
-
+from rdkit import Chem
 
 # Palette (primary: deep violet/blue, secondary: teal)
 PRIMARY = "#342CA0"
@@ -62,8 +62,6 @@ class RecommendationPanel(QWidget):
 
         btn_row_wrap.addStretch(1)
 
-
-
         self.save_btn = QPushButton("Save Data")
         self.save_btn.setStyleSheet(f"""
             QPushButton {{
@@ -100,8 +98,9 @@ class RecommendationPanel(QWidget):
         self._already_saved = False
 
         self._recs = results.get("next_recommendation", []) or []
-        meta = results.get("meta", {}) or {}
-        self._target_name = str(meta.get("target", "Target"))
+        self._tl_mode = results.get("tl_mode", None) or None
+        self._meta = results.get("meta", {}) or {}
+        self._target_name = str(self._meta.get("target", "Target"))
 
         if not self._recs:
             # Single placeholder page
@@ -293,6 +292,8 @@ class RecommendationPanel(QWidget):
 
     def _save_data(self):
         """Append recommendation rows to experimental_data and save to Excel."""
+
+        mol_params = self._meta.get("mol_params")
         if self._already_saved:
             return  # avoid duplicate appends
 
@@ -306,13 +307,28 @@ class RecommendationPanel(QWidget):
             print(f"Could not load experimental data: {e}")
             return
 
+        for mol_param in mol_params:
+            if mol_param in df.columns:
+                df[mol_param] = df[mol_param].apply(self._get_canonical_smiles)
+
+        is_tl_campaign = self._tl_mode in ["Naive", "Two-Phased"]
+
+        source_col = "campaign_role"
+
         # Build DataFrame from recs
         new_rows = []
         for rec in self._recs:
             row = {**rec.get("params", {})}
             row[self._target_name] = None  # placeholder for target
+
+            if is_tl_campaign:
+                row[source_col] = "target"
+
             new_rows.append(row)
         rec_df = pd.DataFrame(new_rows)
+
+        if is_tl_campaign and source_col not in df.columns:
+            df[source_col] = "source"
 
         # Align columns
         for col in df.columns:
@@ -332,4 +348,17 @@ class RecommendationPanel(QWidget):
         self.saved.emit(self._exp_data)
         QMessageBox.information(self, f"Appended {len(rec_df)} recommendations.", f"Results written to:\n{self._exp_data}")
 
-        self._already_saved = True
+        self._already_saved = True    
+
+    @staticmethod
+    def _get_canonical_smiles(smi) -> str:
+        """Attempt to canonicalize a SMILES string. Returns pd.NA if invalid."""
+        if pd.isna(smi) or not str(smi).strip():
+            return pd.NA
+        try:
+            mol = Chem.MolFromSmiles(str(smi))
+            if mol is not None:
+                return Chem.MolToSmiles(mol)
+        except Exception:
+            pass
+        return pd.NA
