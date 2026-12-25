@@ -51,11 +51,11 @@ class BayesianParamPanel(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._rows: Dict[str, Tuple[QDoubleSpinBox, QDoubleSpinBox, QDoubleSpinBox]] = {}
-        self._user_values: Dict[str, Tuple[float, float, float]] = {}
         # For categorical params: name -> struct with content layout, add row, etc.
         self._cat_rows: Dict[str, Dict[str, object]] = {}
         self._mol_rows: Dict[str, Dict[str, object]] = {}
         self._param_types: Dict[str, str] = {}
+        self.removed_values: Dict[str, List[str]] = {}
         
         # Flag to prevent spamming the large space warning on every spinbox tick
         self._warned_large_space = False 
@@ -159,10 +159,11 @@ class BayesianParamPanel(QWidget):
     def set_parameters(
         self,
         params: List[str],
-        df: Optional[pd.DataFrame] = None,
-        param_types: Optional[Dict[str, str]] = None
+        df: pd.DataFrame,
+        param_types: Dict[str, str],
+        space: Dict,
+        removed_values: Dict[str, List[str]],
     ):
-        self._snapshot_user_values()
         self.clear()
 
         self._param_types = param_types or {p: "discrete" for p in params}
@@ -184,13 +185,11 @@ class BayesianParamPanel(QWidget):
             sp_max = self._make_spin()
             sp_step = self._make_spin()
 
-            dmin, dmax, dstep = self._suggest_bounds(p, df)
-
-            if p in self._user_values:
-                umin, umax, ustep = self._user_values[p]
-                dmin = umin if umin is not None else dmin
-                dmax = umax if umax is not None else dmax
-                dstep = ustep if ustep is not None else dstep
+            bounds = space.get("discrete", {}).get(p)
+            if bounds:
+                dmin, dmax, dstep = bounds["min"], bounds["max"], bounds["step"]
+            else:
+                dmin, dmax, dstep = self._suggest_bounds(p, df)
 
             sp_min.setValue(dmin)
             sp_max.setValue(dmax)
@@ -204,36 +203,31 @@ class BayesianParamPanel(QWidget):
             self.grid.addWidget(sp_step, i, 3)
             self._rows[p] = (sp_min, sp_max, sp_step)
 
-        # --- categorical section ---
-        if cat_params:
-            self.cat_label.setVisible(True)
-
-        for name in cat_params:
-            values: List[str] = []
-            if df is not None and name in df.columns:
-                try:
-                    series = df[name].dropna().unique().tolist()
-                    values = [str(v) for v in series]
-                except Exception:
-                    values = []
-
-            self._build_categorical_param(name, values)
-        
-        # --- molecular section ---
-        if mol_params:
-            self.mol_label.setVisible(True)
-
-        for name in mol_params:
-            values: List[str] = []
-            if df is not None and name in df.columns:
-                try:
-                    series = df[name].dropna().unique().tolist()
-                    values = [str(v) for v in series]
-                except Exception:
-                    values = []
-
-            # For now, we can use the same UI as categorical params, since they also have a list of values.
-            self._build_categorical_param(name, values, is_molecular=True)
+        self.removed_values = {}
+        self.cat_label.setVisible(bool(cat_params))
+        self.mol_label.setVisible(bool(mol_params))
+        for name in cat_params + mol_params:
+            kind = self._param_types[name]
+            removed = removed_values.get(name, []) if name in space.get(kind, {}) else []
+            if removed:
+                self.removed_values[name] = list(removed)
+            values = {}
+            for entry in space.get(kind, {}).get(name, []):
+                # Older caches stored plain strings instead of (value, active) pairs.
+                value, active = entry if isinstance(entry, (tuple, list)) else (entry, True)
+                values[str(value)] = active
+            for raw in df[name].dropna().unique():
+                value = str(raw).strip()
+                if value in removed:
+                    continue
+                if kind == "molecular":
+                    mol = Chem.MolFromSmiles(value)
+                    if mol is not None:
+                        canonical = Chem.MolToSmiles(mol)
+                        if canonical in values or canonical in removed:
+                            continue
+                values.setdefault(value, True)
+            self._build_categorical_param(name, list(values.items()), is_molecular=kind == "molecular")
 
         self._emit_validity_and_space()
 
@@ -338,6 +332,9 @@ class BayesianParamPanel(QWidget):
             if any(text == v for (v, _active) in existing):
                 edit.clear()
                 return
+            removed = self.removed_values.get(pname, [])
+            if text in removed:
+                removed.remove(text)
             self._create_cat_value_row(pname, text, layout, add_row)
             edit.clear()
             self._emit_validity_and_space()
@@ -401,6 +398,7 @@ class BayesianParamPanel(QWidget):
         chk = QCheckBox()
         chk.setObjectName("activeCheck")
         chk.setChecked(active)
+        chk.toggled.connect(self._on_any_value_changed)
         chk.setToolTip("Active in Bayesian optimisation")
         chk.setStyleSheet(f"""
             /* Remove old padding */
@@ -443,10 +441,12 @@ class BayesianParamPanel(QWidget):
         h.addWidget(chk)
 
         # Insert before the "add" row
-        index = max(0, layout.indexOf(add_row_widget))
+        # A negative index appends while the initial rows are being built.
+        index = layout.indexOf(add_row_widget)
         layout.insertWidget(index, row_widget)
 
         def _remove_row(_, row=row_widget, lay=layout):
+            self.removed_values.setdefault(param_name, []).append(lbl.text())
             self._delete_cat_row(row, lay)
             self._emit_validity_and_space()
 
@@ -523,10 +523,6 @@ class BayesianParamPanel(QWidget):
         mag = 10 ** int(math.floor(math.log10(x)))
         base = round(x / mag, 1)
         return max(1e-6, base * mag)
-
-    def _snapshot_user_values(self):
-        for p, (sp_min, sp_max, sp_step) in self._rows.items():
-            self._user_values[p] = (sp_min.value(), sp_max.value(), sp_step.value())
 
     def _on_any_value_changed(self, *_):
         self._emit_validity_and_space()
@@ -608,8 +604,7 @@ class BayesianParamPanel(QWidget):
 
     # ── public API ─────────────────────────────────────────
     def has_valid_space(self) -> bool:
-        # valid if at least one discrete or categorical parameter
-        if not self._rows and not self._cat_rows:
+        if not self._rows and not self._cat_rows and not self._mol_rows:
             return False
         for sp_min, sp_max, sp_step in self._rows.values():
             if sp_min.value() >= sp_max.value():
@@ -723,83 +718,6 @@ class BayesianParamPanel(QWidget):
             "categorical": out_categorical,
             "molecular": out_molecular
         }
-
-    def load_settings(self, settings: dict):
-        """
-        Restore panel state from saved settings, supporting both
-        discrete and categorical parameter types.
-        """
-        space = settings.get("param_space")
-        if not space:
-            return
-
-        discrete_space = space.get("discrete", {})
-        categorical_space = space.get("categorical", {})
-        molecular_space = space.get("molecular", {})
-
-        self._snapshot_user_values()
-        self.clear()
-
-        # --- Rebuild numeric part ---
-        row_index = 1
-        for name, values in discrete_space.items():
-            dmin = values.get("min")
-            dmax = values.get("max")
-            dstep = values.get("step")
-
-            name_lbl = QLabel(name)
-            name_lbl.setToolTip(name)
-            name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            name_lbl.setStyleSheet("font-size:11px; color:#333;")
-            self.grid.addWidget(name_lbl, row_index, 0)
-
-            sp_min = self._make_spin()
-            sp_max = self._make_spin()
-            sp_step = self._make_spin()
-
-            sp_min.setValue(dmin)
-            sp_max.setValue(dmax)
-            sp_step.setValue(dstep)
-
-            for sp in (sp_min, sp_max, sp_step):
-                sp.valueChanged.connect(self._on_any_value_changed)
-
-            self.grid.addWidget(sp_min,  row_index, 1)
-            self.grid.addWidget(sp_max,  row_index, 2)
-            self.grid.addWidget(sp_step, row_index, 3)
-            self._rows[name] = (sp_min, sp_max, sp_step)
-
-            row_index += 1
-
-        # --- Rebuild categorical section ---
-        if categorical_space:
-            self.cat_label.setVisible(True)
-
-        for name, values in categorical_space.items():
-            # values can be ["A","B"] (old cache) or [("A", True), ("B", False)]
-            vals: List[tuple[str, bool]] = []
-            for entry in values:
-                if isinstance(entry, (tuple, list)) and len(entry) >= 2:
-                    vals.append((str(entry[0]), bool(entry[1])))
-                else:
-                    vals.append((str(entry), True))
-            self._build_categorical_param(name, vals)
-        
-        # --- Rebuild molecular section ---
-        if molecular_space:
-            self.mol_label.setVisible(True)
-
-        for name, values in molecular_space.items():
-            # values can be ["A","B"] (old cache) or [("A", True), ("B", False)]
-            vals: List[tuple[str, bool]] = []
-            for entry in values:
-                if isinstance(entry, (tuple, list)) and len(entry) >= 2:
-                    vals.append((str(entry[0]), bool(entry[1])))
-                else:
-                    vals.append((str(entry), True))
-            self._build_categorical_param(name, vals, is_molecular=True)
-
-        self._emit_validity_and_space()
 
     def _show_smiles_warning(
         self, 

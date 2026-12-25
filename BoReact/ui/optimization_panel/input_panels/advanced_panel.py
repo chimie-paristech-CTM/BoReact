@@ -131,93 +131,47 @@ class AdvancedPanel(QWidget):
             acq_function = AcqFuncClass(DEFAULT_ACQ_FUNCTION_SINGLE_TARGET, {})
 
 
-        #if self._acq_func:
-        #    acq_function = AcqFuncClass(self._acq_func, self._param_acq_func)
-        #else:
-        #    acq_function = AcqFuncClass(self._acq_func_list[0], self._param_acq_func)
-        
-        if not self._enc_types:
-            enc_types = {param: DEFAULT_ENCODER for param in self._mol_params}
-            self._enc_types = enc_types
-        else:
-            enc_types = self._enc_types
-
-        if self._tl_mode:
-            transfer_learning = TransferLearningClass(self._tl_mode, self._tl_value)
-        else:
-            transfer_learning = TransferLearningClass(None, self._tl_value)
-
+        transfer_learning = TransferLearningClass(self._tl_mode, self._tl_value)
         self._update_summary_label()
 
         return {
             "batch_size": self.batch_spin.value(),
             "recommender": self.recommender_combo.currentText().lower(),
-            "enc_types": enc_types,
+            "enc_types": self._enc_types,
             "acq_func": acq_function,
             "transfer_learning": transfer_learning,
         }
 
-    def reset(self):
-        self.batch_spin.setValue(1)
-        self.recommender_combo.setCurrentIndex(1)
-        self._tl_mode = "None"
-        self._tl_value = 5
-
     def set_options(self, param_types: Optional[Dict[str, str]] = None, target_names: Optional[List[str]] = None):
         self.set_encoders(param_types)
         self.set_acq_funcs(target_names)
+        self._update_summary_label()
 
     def set_encoders(self, param_types: Optional[Dict[str, str]] = None):
         self._mol_params = list(param_name for param_name in param_types.keys() if param_types[param_name] == "molecular")
-        self._enc_types = {k: v for k, v in self._enc_types.items() if k in self._mol_params}
+        self._enc_types = {p: self._enc_types.get(p, DEFAULT_ENCODER) for p in self._mol_params}
     
     def set_acq_funcs(self, target_names: Optional[List[str]] = None):
         is_multi = True if len(target_names or []) > 1 else False
         new_list = ACQ_FUNCTIONS_MULTI if is_multi else ACQ_FUNCTIONS_SINGLE
 
-        if self._acq_func_list != new_list:
-            self._acq_func_list = new_list
-            if self._acq_func not in self._acq_func_list:
-                self._acq_func = None
-                self._param_acq_func = {}
+        self._acq_func_list = new_list
+        if self._acq_func not in new_list:
+            self._acq_func = None
+            self._param_acq_func = {}
 
     def load_settings(self, settings: dict):
-        if "batch_size" in settings:
-            self.batch_spin.setValue(settings["batch_size"])
-        if "recommender" in settings:
-            idx = self.recommender_combo.findText(settings["recommender"].capitalize())
-            if idx >= 0:
-                self.recommender_combo.setCurrentIndex(idx)
-        
-        enc_types = settings.get("encoder_types") or settings.get("enc_types")
-        if enc_types:
-            self._enc_types = enc_types
-            
-        if "acq_func" in settings:
-            acq_data = settings["acq_func"]
-            if isinstance(acq_data, dict):
-                self._acq_func = None
-                self._param_acq_func = {}
-                for key, value in acq_data.items():
-                    if isinstance(value, str) and self._acq_func is None:
-                        self._acq_func = value
-                    elif isinstance(value, dict):
-                        self._param_acq_func = value
-                if self._acq_func is None:
-                    self._acq_func = acq_data.get("name") or acq_data.get("_name") or str(list(acq_data.values())[0])
-
-        # Load Transfer Learning settings
-        if "transfer_learning" in settings:
-            tl_data = settings["transfer_learning"]
-            if isinstance(tl_data, dict):
-                self._tl_mode = None
-                self._tl_value = 5
-                for key, value in tl_data.items():
-                    if isinstance(value, str) and self._tl_mode is None:
-                        self._tl_mode = value
-                    elif isinstance(value, int):
-                        self._tl_value = value
-                        
+        self.batch_spin.setValue(settings.get("batch_size", 1))
+        recommender = settings.get("recommender", "random").lower()
+        choices = {"lhs": "LHS", "bayesian": "Bayesian", "random": "Random"}
+        self.recommender_combo.setCurrentText(choices.get(recommender, "Random"))
+        self._enc_types = settings.get("encoder_types") or settings.get("enc_types") or {}
+        acq = settings.get("acq_func") or {}
+        self._acq_func = acq.get("name") or acq.get("_name")
+        self._param_acq_func = acq.get("param", {})
+        tl = settings.get("transfer_learning") or {}
+        self._tl_mode = tl.get("name") or "None"
+        self._tl_value = tl.get("param", 5)
 
     def _update_summary_label(self):
         enc_summary = ", ".join(f"{p} → {e}" for p, e in self._enc_types.items()) or "—"

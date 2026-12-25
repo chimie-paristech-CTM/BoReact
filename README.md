@@ -50,13 +50,14 @@ python BoReact/ui/main_window.py
 
 ## End-to-end tests
 
-Run the five optimization cases from the repository root on Windows after `uv sync`.
+Run the five optimization cases and five focused cache tests from the repository root on Windows after `uv sync`.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v -b
 ```
 
 Alternatively, run `uv run --locked python -m unittest discover -s tests -v -b`.
+For the [fast cache tests](tests/test_cache.py) alone, append `-p test_cache.py`.
 For the full optimization and reopen case alone, append `-k reopen`.
 
 [The suite](tests/test_e2e.py) opens the Qt window offscreen, supplies the file
