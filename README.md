@@ -48,6 +48,40 @@ uv pip install -e .
 python BoReact/ui/main_window.py
 ```
 
+## End-to-end tests
+
+Run the five optimization cases from the repository root on Windows after `uv sync`.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v -b
+```
+
+Alternatively, run `uv run --locked python -m unittest discover -s tests -v -b`.
+For the full optimization and reopen case alone, append `-k reopen`.
+
+[The suite](tests/test_e2e.py) opens the Qt window offscreen, supplies the file
+picker result, configures the widgets and runs the real Bayesian optimizer.
+Each test gets a temporary settings directory. The two Production cases verify
+that rows 33 and 34 lack Temp and Production before removing those rows from a
+temporary copy of `fabian_opt45.xlsx`.
+
+| Case | Objectives in order | Batch |
+| --- | --- | --- |
+| production | Maximize Production | 1 |
+| energy | Minimize Energy | 1 |
+| pareto | Maximize Production, minimize Energy | 3 |
+| synthetic | Maximize Objective_1 and Objective_2 | 5 |
+| reopen | Maximize Production, reopen in a fresh window and repeat without remapping | 3 |
+
+Each row in [expected](tests/expected/) contains four recommended inputs in
+workbook order, then predicted means and then standard deviations in objective
+order. Inputs and batch order must match exactly. Predictions use relative
+tolerance `1e-5` and absolute tolerance `1e-6`. Tests never rewrite references.
+Review changes against repeated runs with seed 42 before updating them.
+The coarse test grids keep runs short. BayBE can match a historical row to
+multiple grid points and use the first match, so these results are regression
+fixtures only.
+
 ## Backend module (`BoReact/reactionOptimization`)
 
 This package contains the optimization logic used by the UI.
