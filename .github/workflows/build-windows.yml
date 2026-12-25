@@ -44,13 +44,7 @@ jobs:
         run: uv sync
 
       - name: Build executable
-        run: |
-          uv run python -m PyInstaller --onefile --console --noconfirm `
-            --add-data "BoReact/ui/icons;BoReact/ui/icons" `
-            --icon=BoReact/ui/icons/app.ico `
-            --name=BoReact `
-            --collect-data rdkit `
-            BoReact/ui/main_window.py
+        run: uv run --no-sync python -m PyInstaller --noconfirm BoReact.spec
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

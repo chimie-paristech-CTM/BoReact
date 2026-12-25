@@ -1,0 +1,61 @@
+name: Build macOS application
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/macos-compatibility]
+    paths:
+      - .github/workflows/build-macos.yml
+      - BoReact.spec
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: arm64
+
+      - name: Install locked dependencies
+        run: |
+          python -m pip install uv
+          uv sync --locked
+
+      - name: Build application
+        run: uv run --no-sync python -m PyInstaller --noconfirm BoReact.spec
+
+      - name: Create and verify disk image
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw dist/BoReact.app/Contents/Info.plist)
+          DMG="BoReact-$version-arm64.dmg"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+          mkdir dmg
+          mv dist/BoReact.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname BoReact -srcfolder dmg -format UDZO "$DMG"
+          hdiutil verify "$DMG"
+
+      - name: Check packaged application startup
+        run: |
+          mount="$RUNNER_TEMP/BoReact"
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          cd "$RUNNER_TEMP"
+          "$mount/BoReact.app/Contents/MacOS/BoReact" &
+          pid=$!
+          sleep 30
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BoReact-macOS-arm64
+          path: ${{ env.DMG }}
+          if-no-files-found: error
+          compression-level: 0
