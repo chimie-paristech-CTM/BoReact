@@ -16,6 +16,10 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
+      PYTHONHASHSEED: "42"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -44,10 +48,16 @@ jobs:
 
           # Give each case a fresh Qt event loop and bound hangs in native code.
           cases = unittest.defaultTestLoader.loadTestsFromTestCase(OptimizationTests)
+          runner = (
+              "import faulthandler, unittest; "
+              "faulthandler.dump_traceback_later(120, exit=True); "
+              "unittest.main(module=None)"
+          )
           failed = []
           for case in cases:
+              print(f"Starting {case.id()}", flush=True)
               try:
-                  subprocess.run([sys.executable, "-m", "unittest", "-v", "-b", case.id()],
+                  subprocess.run([sys.executable, "-u", "-c", runner, "-v", case.id()],
                                  check=True, timeout=180)
               except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                   print(f"::error::{case.id()} {exc}", flush=True)

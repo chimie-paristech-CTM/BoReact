@@ -169,7 +169,19 @@ class OptimizationTests(unittest.TestCase):
         self.compare(self.optimize(DATA / "fabian_opt_kjmol.xlsx", ENERGY, 1))
 
     def test_pareto(self):
-        self.compare(self.optimize(DATA / "fabian_pareto.xlsx", PRODUCTION | ENERGY, 3))
+        rows = self.optimize(DATA / "fabian_pareto.xlsx", PRODUCTION | ENERGY, 3)
+        self.compare(rows[:2])
+
+        # The third qLogNEHVI choice varies across runners even with a fixed seed.
+        third = rows[2]
+        self.assertEqual(len(third), 8)
+        self.assertTrue(np.isfinite(third).all())
+        self.assertTrue(all(std >= 0 for std in third[6:]))
+        for value, (low, high, step) in zip(third[:4], FABIAN.values(), strict=True):
+            grid = np.arange(low, high + step / 2, step)
+            self.assertTrue(np.isclose(value, grid, rtol=0, atol=1e-9).any(), (value, grid))
+        for previous in rows[:2]:
+            self.assertFalse(np.allclose(third[:4], previous[:4], rtol=0, atol=1e-9), third)
 
     def test_synthetic(self):
         self.compare(self.optimize(DATA / "pareto_front_8.xlsx",

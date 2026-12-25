@@ -76,7 +76,10 @@ temporary copy of `fabian_opt45.xlsx`.
 
 Each row in [expected](tests/expected/) contains four recommended inputs in
 workbook order, then predicted means and then standard deviations in objective
-order. Inputs and batch order must match exactly. Predictions use relative
+order. Inputs and batch order must match exactly for every reference row.
+The Pareto case compares the first two points to references. Its third point
+varies across runners and must be distinct, on the grid, and have finite
+predictions with nonnegative standard deviations. Predictions for reference rows use relative
 tolerance `5e-5` (0.005%) and absolute tolerance `1e-6` for both means and
 standard deviations. Tests never rewrite references.
 Review changes against repeated runs with seed 42 before updating them.
