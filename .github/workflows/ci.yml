@@ -35,4 +35,23 @@ jobs:
 
       - name: End-to-end optimization tests
         if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
-        run: .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_e2e.py -v -b
+        run: |
+          @'
+          import subprocess
+          import sys
+          import unittest
+          from tests.test_e2e import OptimizationTests
+
+          # Give each case a fresh Qt event loop and bound hangs in native code.
+          cases = unittest.defaultTestLoader.loadTestsFromTestCase(OptimizationTests)
+          failed = []
+          for case in cases:
+              try:
+                  subprocess.run([sys.executable, "-m", "unittest", "-v", "-b", case.id()],
+                                 check=True, timeout=180)
+              except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                  print(f"::error::{case.id()} {exc}", flush=True)
+                  failed.append(case.id())
+          if not cases.countTestCases() or failed:
+              sys.exit(f"End-to-end tests failed or missing. Failures {failed}")
+          '@ | .\.venv\Scripts\python.exe -
