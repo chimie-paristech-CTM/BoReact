@@ -158,7 +158,8 @@ class OptimizationTests(unittest.TestCase):
         expected = np.array(json.loads(path.read_text()))
         actual = np.array(rows)
         np.testing.assert_array_equal(actual[:, :4], expected[:, :4])
-        np.testing.assert_allclose(actual[:, 4:], expected[:, 4:], rtol=1e-5, atol=1e-6,
+        # Seeded posterior estimates vary slightly between local and hosted Windows CPUs.
+        np.testing.assert_allclose(actual[:, 4:], expected[:, 4:], rtol=5e-5, atol=1e-6,
                                    equal_nan=False, err_msg=path.name)
 
     def test_production(self):

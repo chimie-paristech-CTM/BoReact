@@ -77,7 +77,8 @@ temporary copy of `fabian_opt45.xlsx`.
 Each row in [expected](tests/expected/) contains four recommended inputs in
 workbook order, then predicted means and then standard deviations in objective
 order. Inputs and batch order must match exactly. Predictions use relative
-tolerance `1e-5` and absolute tolerance `1e-6`. Tests never rewrite references.
+tolerance `5e-5` (0.005%) and absolute tolerance `1e-6` for both means and
+standard deviations. Tests never rewrite references.
 Review changes against repeated runs with seed 42 before updating them.
 The coarse test grids keep runs short. BayBE can match a historical row to
 multiple grid points and use the first match, so these results are regression
