@@ -126,7 +126,6 @@ class OptimizationTests(unittest.TestCase):
         click(button("Run"))
         self.assertFalse(self.errors, self.errors)
         thread = panel.thread
-        panel.worker.error.connect(thread.quit)
         loop = QEventLoop()
         thread.finished.connect(loop.quit)
         timeout = QTimer()
@@ -141,6 +140,7 @@ class OptimizationTests(unittest.TestCase):
         self.assertFalse(self.errors, self.errors)
         output = panel.output_panel
         self.assertTrue(output._results, "Optimization timed out")
+        self.assertTrue(output.cov_widget.isVisible())
         self.assertTrue(output.rec_box.isVisible())
         self.assertEqual(output.rec_box.stack.count(), batch)
         self.assertEqual(output._results["objective"], objectives)
