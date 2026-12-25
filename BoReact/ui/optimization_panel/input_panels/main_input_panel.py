@@ -11,7 +11,6 @@ from BoReact.ui.optimization_panel.input_panels.excel_input_panel import ExcelIn
 from BoReact.ui.optimization_panel.input_panels.param_panel import BayesianParamPanel
 from BoReact.ui.optimization_panel.input_panels.target_panel import TargetParamPanel
 from BoReact.ui.optimization_panel.input_panels.advanced_panel import AdvancedPanel
-from BoReact.utils import file_key
 from BoReact.ui.optimization_panel.input_panels import utils
 
 
@@ -71,40 +70,42 @@ class MainInputPanel(QWidget):
 
         root.addStretch(1)
 
+        self._restoring = False
+        self.spaceEdited.connect(self._save_edits)
+        self._advanced.settingsChanged.connect(self._save_edits)
+        self._advanced.selectionConfirmed.connect(self._save_edits)
+
     def _on_excel_configured(self, payload: Dict):
-        """Called when the user confirms parameter/target mapping in the preview."""
+        self._restoring = True
+        try:
+            types = payload["param_types_config"]
+            targets = payload["target_columns"]
+            if "settings" in payload:
+                settings = payload["settings"]
+                self._advanced.load_settings(settings)
+            else:
+                # Remapping the open file should preserve edits made in this window.
+                settings = {"param_space": self.selected_param_space(),
+                            "removed_values": self._params.removed_values,
+                            "targets_objectives": self.selected_targets_objectives()}
+            self._advanced.set_options(types, targets)
+            self._params.set_parameters(payload["param_columns"],
+                                        self.selected_excel_config()["dataframe"], types,
+                                        settings.get("param_space", {}),
+                                        settings.get("removed_values", {}))
+            objectives = settings.get("targets_objectives", {})
+            self._targets.set_targets(targets, objectives)
+        finally:
+            self._restoring = False
+
         self.excelConfigured.emit(payload)
-
-        # Build rows from selected parameter names; suggest bounds from the DF
-        param_names: List[str] = payload.get("param_columns", []) or []
-        target_names: List[str] = payload.get("target_columns", []) or []
-        param_types: Dict[str, str] = payload.get("param_types_config") or {
-            name: "discrete" for name in param_names
-        }
-        df = self._excel.selected_config().get("dataframe") if self._excel else None
-
-        settings = utils.load_cache().get(file_key(payload.get("file_path", "")), None)
-
-        print('LOADED SETTINGS', settings)
-        if settings:
-            cached_targets = list(settings.get("targets_objectives", {}).keys())
-            print(f'Params={param_names}, loaded={settings.get("param_columns", [])}')
-            print(f'param_types={param_types}, loaded={settings.get("parameter_types", {})}')
-            print(f'targets={target_names}, loaded={cached_targets}')
-
-        if settings and settings.get("param_columns", []) == param_names and settings.get("parameter_types", {}) == param_types and cached_targets == target_names:
-            print('LOAD SETTINGS')
-            # apply cached param space if available
-            self._params.load_settings(settings)
-            self._advanced.load_settings(settings)
-            self._targets.load_settings(settings)   
-        else:
-            # pass param_types for fresh configuration
-            self._params.set_parameters(param_names, df=df, param_types=param_types)
-            self._targets.set_targets(target_names)
-            self._advanced.set_options(param_types, target_names)
-
         self._emit_inputs_ready()
+        if "settings" not in payload:
+            self._save_edits()
+
+    def _save_edits(self, *_):
+        if not self._restoring and self.has_valid_excel_selection():
+            self.save_current_settings(self.selected_excel_config()["file_path"])
 
     def _emit_inputs_ready(self, *_):
         ready = self.has_valid_excel_selection() and self._params.has_valid_space()
@@ -127,30 +128,20 @@ class MainInputPanel(QWidget):
         return self._targets.get_objectives() if self._targets else {}
 
     def save_current_settings(self, filepath: str):
-        print(f"SAVE SETTINGS F={filepath}, DICT={self.selected_param_space()}")
-        
+        excel = self.selected_excel_config()
         advanced_settings = self.selected_advanced()
-        
-        # Safely get acq_func dict to avoid AttributeError if it's somehow None
-        acq_func_obj = advanced_settings.get("acq_func")
-        acq_func_dict = acq_func_obj.__dict__ if acq_func_obj else {}
-
-        transfer_learning_obj = advanced_settings.get("transfer_learning")
-        transfer_learning_dict = transfer_learning_obj.__dict__ if transfer_learning_obj else {}
-
         cfg = {
-            "param_columns": self.selected_excel_config().get("param_columns"),
-            "parameter_types": self.selected_excel_config().get("param_types_config"),
+            "param_columns": excel["param_columns"],
+            "target_columns": excel["target_columns"],
+            "parameter_types": excel["param_types_config"],
             "param_space": self.selected_param_space(),
             "batch_size": advanced_settings.get("batch_size"),
             "recommender": advanced_settings.get("recommender"),
             "targets_objectives": self.selected_targets_objectives(),
             "encoder_types": advanced_settings.get("enc_types"),
-            "acq_func": acq_func_dict,
-            "transfer_learning": transfer_learning_dict,
-        }        
-        
-        print("Saving settings file to cache:", filepath)
-        print("key:", file_key(filepath))
-        print("cache file:", utils.get_cache_path())
+            "acq_func": vars(advanced_settings["acq_func"]),
+            "transfer_learning": vars(advanced_settings["transfer_learning"]),
+        }
+        if self._params.removed_values:
+            cfg["removed_values"] = self._params.removed_values
         utils.update_cache(filepath, cfg)

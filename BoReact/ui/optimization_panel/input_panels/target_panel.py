@@ -99,6 +99,7 @@ class TargetParamPanel(QWidget):
     def set_targets(
         self,
         targets: List[str],
+        objectives: Dict[str, str],
     ):
         
         self.clear()
@@ -112,6 +113,7 @@ class TargetParamPanel(QWidget):
             self.grid.addWidget(name_lbl, i, 0)
 
             cb = self._make_box()
+            cb.setCurrentText(objectives.get(p, "maximize").capitalize())
             self.grid.addWidget(cb, i, 1)
 
             self._rows[p] = (cb)
@@ -152,36 +154,6 @@ class TargetParamPanel(QWidget):
         """)
 
         return cb
-
-    def load_settings(self, settings: dict):
-        """
-        Restore panel state from saved settings.
-        """
-        self.clear()
-        targets_obj = settings.get("targets_objectives", {})
-        
-        row_index = 1
-        for name, objective in targets_obj.items():
-
-            name_lbl = QLabel(name)
-            name_lbl.setToolTip(name)
-            name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            name_lbl.setStyleSheet("font-size:11px; color:#333;")
-            self.grid.addWidget(name_lbl, row_index, 0)
-
-            cb = self._make_box()
-
-            formatted_obj = str(objective).capitalize()
-            
-            if formatted_obj in ["Maximize", "Minimize"]:
-                cb.setCurrentText(formatted_obj)
-            else:
-                cb.setCurrentText("Maximize")
-
-            self.grid.addWidget(cb, row_index, 1)
-            row_index += 1
-
-            self._rows[name] = (cb)
 
     def _emit_settings(self):
         settings = {

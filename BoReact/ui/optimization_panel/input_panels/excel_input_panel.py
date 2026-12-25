@@ -876,17 +876,18 @@ class ExcelInputPanel(QWidget):
         self._df = df
         self._file_path = path
 
-        # load cache for this file
-        settings = utils.load_cache().get(file_key(path), None)
-        if settings:
-            print('CACHE LOADED')
-            # auto-populate UI with saved settings
-            self._apply_cached_settings(settings)
-            self._on_mapping_confirmed(
-                self._param_cols,
-                self._target_cols,
-                self._param_types if self._param_types else {}
-            )
+        try:
+            settings = utils.load_cache().get(file_key(path), {})
+        except OSError as exc:
+            QMessageBox.warning(self, "Settings unavailable", str(exc))
+            settings = {}
+        if not isinstance(settings, dict):
+            settings = {}
+        params = [p for p in settings.get("param_columns", []) if p in df.columns]
+        targets = settings.get("target_columns", settings.get("targets_objectives", {}))
+        targets = [t for t in targets if t in df.columns]
+        types = settings.get("parameter_types", {})
+        self._on_mapping_confirmed(params, targets, {p: types.get(p, "discrete") for p in params}, settings)
 
         # Show only basename so the line edit stays short
         self.path_edit.setText(os.path.basename(path))
@@ -909,7 +910,7 @@ class ExcelInputPanel(QWidget):
         dlg.confirmed.connect(self._on_mapping_confirmed)
         dlg.exec()
 
-    def _on_mapping_confirmed(self, param_cols: List[str], target_cols: List[str], param_types: Dict[str, str]):
+    def _on_mapping_confirmed(self, param_cols: List[str], target_cols: List[str], param_types: Dict[str, str], settings=None):
         self._param_cols = list(param_cols)
         self._target_cols = list(target_cols)
         self._param_types = dict(param_types or {})
@@ -922,7 +923,7 @@ class ExcelInputPanel(QWidget):
             f"<b>Parameters:</b> {', '.join(self._param_cols)}"
         )
         self.summary_lbl.setText(txt)
-        self.summary_lbl.setVisible(True)
+        self.summary_lbl.setVisible(bool(param_cols or target_cols))
 
         payload = {
             "file_path": self._file_path,
@@ -930,34 +931,14 @@ class ExcelInputPanel(QWidget):
             "target_columns": self._target_cols,
             "param_types_config": self._param_types,
         }
+        if settings is not None:
+            payload["settings"] = settings
         self.selectionConfirmed.emit(payload)
 
     # --------------------- Public getters ------------------- #
     def has_valid_selection(self) -> bool:
         return bool(self._file_path and self._df is not None and self._target_cols and self._param_cols)
 
-
-    def _apply_cached_settings(self, settings: dict):
-        param_cols = settings.get("param_columns", [])
-        target_cols = settings.get("target_columns", [])
-        param_types = settings.get("parameter_types", {})
-
-        # Restore selected parameter columns
-        if isinstance(param_cols, list) and all(isinstance(c, str) for c in param_cols):
-            self._param_cols = param_cols
-
-        # Restore selected target column
-        if isinstance(target_cols, list) and all(isinstance(c, str) for c in target_cols):
-            self._target_cols = target_cols
-
-        print('GET CACHE BEFORE:', param_types)
-        # Restore parameter types
-        if isinstance(param_types, dict):   
-            # Ensure all keys & values are valid
-            self._param_types = {
-                k: v for k, v in param_types.items()
-                if isinstance(k, str) and isinstance(v, str)
-            }
 
     def selected_config(self) -> Dict[str, object]:
         return {

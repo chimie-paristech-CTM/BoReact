@@ -471,10 +471,9 @@ class BayesianOptPanel(QWidget):
 
         # Connect signals
         self.thread.started.connect(self.worker.run)
-        self.worker.finished.connect(self._on_worker_finished)
-        self.worker.error.connect(self._on_worker_error)
-        self.worker.finished.connect(self.thread.quit)
-        self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.finished.connect(self._on_worker_finished, Qt.ConnectionType.QueuedConnection)
+        self.worker.error.connect(self._on_worker_error, Qt.ConnectionType.QueuedConnection)
+        self.thread.finished.connect(self.worker.deleteLater)
         self.thread.finished.connect(self.thread.deleteLater)
 
         self.thread.start()
@@ -489,8 +488,14 @@ class BayesianOptPanel(QWidget):
         self.output_panel.reset()
 
 
-    def _on_worker_finished(self, results):
+    def _finish_worker(self):
+        # Computation has returned. Finish Qt cleanup before showing result widgets.
+        self.thread.quit()
+        self.thread.wait()
         self._hide_overlay()
+
+    def _on_worker_finished(self, results):
+        self._finish_worker()
         try:
             self.output_panel.run(results,  self.experimental_data)
         except Exception as e:
@@ -498,7 +503,7 @@ class BayesianOptPanel(QWidget):
 
 
     def _on_worker_error(self, e):
-        self._hide_overlay()
+        self._finish_worker()
         import traceback
         import sys
         # Format full traceback with file and line numbers
