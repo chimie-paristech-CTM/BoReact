@@ -1,17 +1,15 @@
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict
 from uuid import uuid4
 
-from BoReact.utils import file_key
+from BoReact.utils import file_key, user_data_dir
 
 
-def get_cache_path():
-    base = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local/share")
-    appdir = base / "BoReact" / "BayesianOptimization"
+def get_cache_path() -> Path:
+    appdir = user_data_dir() / "BayesianOptimization"
     appdir.mkdir(parents=True, exist_ok=True)
     return appdir / "settings_cache.json"
 

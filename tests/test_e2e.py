@@ -36,6 +36,7 @@ class OptimizationTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=self.tmp))
         self.enterContext(patch.dict("os.environ", LOCALAPPDATA=str(self.tmp)))
         self.errors = []
         self.timer = QTimer()

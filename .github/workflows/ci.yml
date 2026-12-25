@@ -35,6 +35,11 @@ jobs:
           import PyInstaller, baybe, chemprop, rdkit, shap, torch, transformers
           PY
 
+      - name: Cache tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv/bin/python -m unittest discover -s tests -p test_cache.py -v -b
+
   tests:
     runs-on: windows-latest
     timeout-minutes: 20

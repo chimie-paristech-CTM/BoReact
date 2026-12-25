@@ -18,16 +18,16 @@ from functools import partial
 from tqdm import tqdm
 import torch.nn.functional as F
 
-from BoReact.utils import resource_path
+from BoReact.utils import model_cache_dir
 
 
 class CheMeleonFingerprint:
     def __init__(self, device: str | torch.device | None = None):
         self.featurizer = featurizers.SimpleMoleculeMolGraphFeaturizer()
         agg = nn.MeanAggregation()
-        ckpt_dir = resource_path("from_pretrained", "chemprop")
+        ckpt_dir = model_cache_dir() / "chemprop"
         ckpt_dir.mkdir(exist_ok=True, parents=True)
-        mp_path = resource_path(ckpt_dir, "chemeleon_mp.pt")
+        mp_path = ckpt_dir / "chemeleon_mp.pt"
         if not mp_path.exists():
             urlretrieve(
                 r"https://zenodo.org/records/15460715/files/chemeleon_mp.pt",
@@ -64,11 +64,10 @@ class ChemBERTa_Fingerprint:
     '''
     def __init__(self, variant: Optional[Literal["zinc-base-v1","deepchem-100M-MLM"]] = None):
 
-        cache_dir = resource_path("from_pretrained")
+        cache_dir = model_cache_dir()
         if variant == "zinc-base-v1" or variant is None:
             self.model = AutoModelForMaskedLM.from_pretrained("seyonec/ChemBERTa-zinc-base-v1", cache_dir=cache_dir, local_files_only=False)
             self.tokenizer = AutoTokenizer.from_pretrained("seyonec/ChemBERTa-zinc-base-v1", cache_dir=cache_dir, local_files_only=False)
-            # from_pretrained("seyonec/ChemBERTa-zinc-base-v1", cache_dir="./from_pretrained", local_files_only=True) # Download in advance and then load.
             
         elif variant == "deepchem-100M-MLM":
             self.tokenizer = AutoTokenizer.from_pretrained("DeepChem/ChemBERTa-100M-MLM", cache_dir=cache_dir, local_files_only=False)

@@ -7,8 +7,26 @@ import pandas as pd
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QPushButton
 
+from BoReact.utils import model_cache_dir
 from BoReact.ui.optimization_panel.input_panels import utils
 from BoReact.ui.optimization_panel.input_panels.main_input_panel import MainInputPanel
+
+
+class StorageTests(unittest.TestCase):
+    def test_user_paths(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=home))
+        local = home / "AppData/Local"
+        self.enterContext(patch.dict("os.environ", LOCALAPPDATA=str(local)))
+        for platform, data, cache in (
+            ("win32", local, local),
+            ("darwin", home / "Library/Application Support", home / "Library/Caches"),
+        ):
+            with self.subTest(platform=platform), patch("sys.platform", platform):
+                settings = utils.get_cache_path()
+                self.assertEqual(settings, data / "BoReact/BayesianOptimization/settings_cache.json")
+                self.assertTrue(settings.parent.is_dir())
+                self.assertEqual(model_cache_dir(), cache / "BoReact/from_pretrained")
 
 
 class CacheTests(unittest.TestCase):
@@ -18,6 +36,7 @@ class CacheTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=self.tmp))
         self.enterContext(patch.dict("os.environ", LOCALAPPDATA=str(self.tmp)))
         self.path = self.tmp / "input.xlsx"
         self.data = pd.DataFrame({"Mol": ["CC", "CO"], "Group": ["A", "B"],
