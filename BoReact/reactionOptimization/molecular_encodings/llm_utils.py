@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 from functools import partial
 
-from BoReact.utils import resource_path
+from BoReact.utils import model_cache_dir
 
 def average_pool(last_hidden_states, attention_mask):
     last_hidden = last_hidden_states.masked_fill(
@@ -64,8 +64,7 @@ MODEL_CONFIGS = {
 
 def get_model_and_tokenizer(model_name: str, device: str='cpu'):
 
-    cache_dir = resource_path("from_pretrained")
-    # cache_dir="./from_pretrained", local_files_only=True
+    cache_dir = model_cache_dir()
     tokenizer = AutoTokenizer.from_pretrained(
         model_name, trust_remote_code=True, use_fast=False, cache_dir=cache_dir, local_files_only=False
     )
@@ -86,8 +85,7 @@ def get_model_and_tokenizer(model_name: str, device: str='cpu'):
 
 def cache__get_model_and_tokenizer(model_name: str, device: str='cpu'):
 
-    cache_dir = resource_path("from_pretrained")
-    # cache_dir="./from_pretrained", local_files_only=True
+    cache_dir = model_cache_dir()
     tokenizer = AutoTokenizer.from_pretrained(
         model_name, trust_remote_code=True, use_fast=False, cache_dir=cache_dir
     )

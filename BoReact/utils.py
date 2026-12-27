@@ -14,6 +14,23 @@ import pubchempy as pcp
 
 from rdkit import Chem
 
+
+def user_data_dir() -> Path:
+    """Keep settings in the user's application data folder."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/BoReact"
+    return Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local/share") / "BoReact"
+
+
+def model_cache_dir() -> Path:
+    """Store downloaded models outside the packaged application."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Caches/BoReact"
+    else:
+        base = user_data_dir()
+    return base / "from_pretrained"
+
+
 def setup_logging(log_dir: str = "logs", log_file: str = "app.log"):
     os.makedirs(log_dir, exist_ok=True)
     full_path = os.path.join(log_dir, log_file)

@@ -5,6 +5,7 @@ build/
 dist/
 data/
 *.spec
+!/BoReact.spec
 wheels/
 *.egg-info
 *.DS_Store
