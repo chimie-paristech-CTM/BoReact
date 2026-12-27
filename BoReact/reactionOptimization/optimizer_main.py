@@ -63,15 +63,17 @@ def main(
 
     print(recommender_type)
 
-    # First four observations we do not make use of Bayesian recommender
-    if len(optimizer.experimental_opt_df.index) > 4:
+    acquisition_message = None
+    if optimizer.has_model_data:
+      if acquisition_function.name == "qLogNEHVI" and not convergence.get("iter"):
+        acquisition_message = "The qLogNEHVI heatmap needs one\nfully measured experiment."
       acquisition_1d = {}
       posterior_1d = {}
       for p in acquisition_1d_params:
-        if p in num_params:
+        if not acquisition_message:
           acquisition_1d[p] = optimizer.get_acquisition_1d(p)
           print(f"Computed 1D acquisition for param: {p}")
-          posterior_1d[p] = optimizer.get_posterior_1d(p)
+        posterior_1d[p] = optimizer.get_posterior_1d(p)
 
       print(f"Got 1D acquisition/posterior for params: {list(acquisition_1d.keys())}")
     else:
@@ -85,12 +87,12 @@ def main(
     # 6) Get coverage with next points (2D projection of tried points) 
     if len(optimizer.experimental_opt_df.index) > 4:
       coverage = {}
-      importance = {}
+      importance = {} if optimizer.has_model_data else None
       for i, target in enumerate(target_names):
         coverage[target] = optimizer.get_coverage_projection(next_recommendation, target)
         print(f"Got coverage for param pair: {coverage[target]['x']}, {coverage[target]['y']}")
-        importance[target] = optimizer.get_importance(method="SHAP", target_name=target, index=i)
-        print(f"Got importance for params: {list(importance[target].keys())}")
+        if importance is not None:
+          importance[target] = optimizer.get_importance(method="SHAP", target_name=target, index=i)
     else:
       coverage = None
       importance = None
@@ -103,6 +105,7 @@ def main(
     return {
         "convergence": convergence,
         "acquisition_1d": acquisition_1d,
+        "acquisition_message": acquisition_message,
         "posterior_1d": posterior_1d,
         "importance": importance,
         "coverage": coverage, 
