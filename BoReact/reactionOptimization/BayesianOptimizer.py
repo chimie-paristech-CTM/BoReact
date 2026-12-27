@@ -97,16 +97,9 @@ class BayesianOptimizer:
         # 7) Optionally ingest existing data
         if experimental_data and Path(experimental_data).exists():
             try:
-                df_in = pd.read_excel(experimental_data)
-                cols = [c for c in self.opt_params_with_target if c in df_in.columns]
-
-                for param in self._parameters:
-                    if hasattr(param, 'param_type') and str(param.param_type).lower() == "parametertype.molecular":
-                        if param.param_name in df_in.columns:
-                            df_in[param.param_name] = df_in[param.param_name].apply(self._get_canonical_smiles)
-                
-                df_in = df_in[cols].dropna(how="any")
-                
+                df_in = self.usable_measurements(
+                    pd.read_excel(experimental_data), self._parameters, self.target_names
+                )[self.opt_params_with_target]
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
@@ -114,6 +107,19 @@ class BayesianOptimizer:
             except Exception as e:
                 logger.warning("Failed to read initial experimental data: %s", e)
 
+
+    @staticmethod
+    def usable_measurements(data, parameters, targets):
+        """Keep complete inputs with at least one measured outcome."""
+        names = []
+        for param in parameters:
+            if not param.values:
+                continue
+            name = param.param_name
+            names.append(name)
+            if param.param_type == ParameterType.MOLECULAR:
+                data = data.assign(**{name: data[name].map(BayesianOptimizer._get_canonical_smiles)})
+        return data.dropna(subset=names).dropna(subset=targets, how="all")
 
     def recommend_next_batch(self, batch_size=1) -> pd.DataFrame:
         """Recommends the next batch of experiments to run, based on the current campaign state and the chosen recommender type.
