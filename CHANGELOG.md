@@ -3,7 +3,7 @@
 ## v1.0.4
 - Added a macOS app for Apple Silicon alongside the Windows x64 executable.
 - Added direct downloads for both platforms to the README.
-- Improved how BoReact saves and restores settings for each workbook.
+- Fixed caching bugs that affected input variables and parameter settings when reopening or switching datasets. BoReact now remembers each workbook’s selected columns, parameter types, bounds, and value selections separately.
 - Moved downloaded models to per-user storage. Existing models may download again on first use.
 
 The macOS app is not notarized. Gatekeeper may block it on first launch.
