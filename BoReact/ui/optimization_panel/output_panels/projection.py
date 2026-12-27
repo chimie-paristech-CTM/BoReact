@@ -172,7 +172,7 @@ class Projection2D(QWidget):
             for spine in self.ax.spines.values():
                 spine.set_color(SPINE_COLOR)
             self.ax.grid(False)
-            self.canvas.draw_idle()
+        self.canvas.draw_idle()
 
     def _on_click(self, event):
         # Only react to clicks in the axes
@@ -253,12 +253,12 @@ class Projection2D(QWidget):
         
         self._projected_experiments = self._data[name].get("experimental")
 
-        # mask for real data (have yield)   
-        mask_real = ~np.isnan(c)
-        mask_rec = np.isnan(c)
-        
+        # Missing historical outcomes are not recommendations.
+        mask_rec = np.arange(len(c)) >= self._data[name]["history_count"]
+        mask_real = ~mask_rec & np.isfinite(c)
+
         if len(x) == 0 or len(y) == 0:
-            self._draw_empty("Not sufficient observations for statistics")
+            self._draw_empty("A 2D map needs two independently\nvarying parameters.")
             return
 
         # Set colormap direction based on objective
@@ -285,11 +285,11 @@ class Projection2D(QWidget):
 
         # Only number real experiments, not recommendations
         real_indices = np.where(mask_real)[0]
-        for k, idx in enumerate(real_indices, start=1):
+        for idx in real_indices:
             xi, yi = x[idx], y[idx]
             self.ax.text(
                 xi + 0.04, yi + 0.04,
-                str(k),
+                str(idx + 1),
                 fontsize=7, color="#222",
                 ha="center", va="center",
                 zorder=3
@@ -342,8 +342,9 @@ class Projection2D(QWidget):
         else:
             self._cbar = None
 
-        for spine in self._cbar.ax.spines.values():
-            spine.set_color(SPINE_COLOR)
+        if self._cbar is not None:
+            for spine in self._cbar.ax.spines.values():
+                spine.set_color(SPINE_COLOR)
 
         # Cosmetics
         self.ax.set_title("Map of past experiments", fontsize=12, pad=8, color="#222")

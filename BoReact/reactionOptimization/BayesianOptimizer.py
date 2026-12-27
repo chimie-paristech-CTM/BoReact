@@ -97,16 +97,9 @@ class BayesianOptimizer:
         # 7) Optionally ingest existing data
         if experimental_data and Path(experimental_data).exists():
             try:
-                df_in = pd.read_excel(experimental_data)
-                cols = [c for c in self.opt_params_with_target if c in df_in.columns]
-
-                for param in self._parameters:
-                    if hasattr(param, 'param_type') and str(param.param_type).lower() == "parametertype.molecular":
-                        if param.param_name in df_in.columns:
-                            df_in[param.param_name] = df_in[param.param_name].apply(self._get_canonical_smiles)
-                
-                df_in = df_in[cols].dropna(how="any")
-                
+                df_in = self.usable_measurements(
+                    pd.read_excel(experimental_data), self._parameters, self.target_names
+                )[self.opt_params_with_target]
                 if not df_in.empty:
                     self.experimental_opt_df = df_in.reset_index(drop=True).copy()
                     # Feed to BayBE
@@ -114,6 +107,19 @@ class BayesianOptimizer:
             except Exception as e:
                 logger.warning("Failed to read initial experimental data: %s", e)
 
+
+    @staticmethod
+    def usable_measurements(data, parameters, targets):
+        """Keep complete inputs with at least one measured outcome."""
+        names = []
+        for param in parameters:
+            if not param.values:
+                continue
+            name = param.param_name
+            names.append(name)
+            if param.param_type == ParameterType.MOLECULAR:
+                data = data.assign(**{name: data[name].map(BayesianOptimizer._get_canonical_smiles)})
+        return data.dropna(subset=names).dropna(subset=targets, how="all")
 
     def recommend_next_batch(self, batch_size=1) -> pd.DataFrame:
         """Recommends the next batch of experiments to run, based on the current campaign state and the chosen recommender type.
@@ -234,7 +240,7 @@ class BayesianOptimizer:
         if df.empty or any(t not in df.columns for t in self.target_names):
             return {t: [] for t in self.target_names}
 
-        targets = df[self.target_names].copy()
+        targets = df[self.target_names].dropna()
 
         # Normalize: convert everything to minimization
         # Multiply maximize targets by -1 so we can always use "lower is better"
@@ -272,7 +278,7 @@ class BayesianOptimizer:
             if is_dominant:
                 ifront.append(i)
 
-        it = np.arange(1, len(targets) + 1)
+        it = targets.index + 1
         return {
             "iter": it.tolist(),
             "target_values": targets,
@@ -363,7 +369,7 @@ class BayesianOptimizer:
         Lightweight importance proxy. Default: Spearman |rho| between each parameter and target.
         (If BayBE SHAP extras are installed and you want SHAP, we can extend this later.)
         """
-        df = self.experimental_opt_df
+        df = self.experimental_opt_df.dropna(subset=[target_name])
         if df.empty:
             return {}
         
@@ -391,25 +397,14 @@ class BayesianOptimizer:
         # Explain the same rows/columns you use for importance
         X = df[[c for c in self.opt_params if c in df.columns]]
         
-        exp = insight.explain_target(index)  # single target -> index 0
+        exp = insight.explain_target(index, X)
 
         # Aggregate to global importances: mean absolute shap per feature
         shap_vals = exp.values
         names = list(X.columns.tolist())
 
-        # Global importance: mean absolute SHAP
-        vals = np.nanmean(np.abs(shap_vals), axis=0)            # (n_features,)
-        importance = dict(zip(names[:len(vals)], map(float, vals)))
-
-        # Normalize to [0,1] for plotting
-        if importance:
-            mx = max(importance.values())
-            if mx > 0:
-                importance = {k: v / mx for k, v in importance.items()}
-
-        out = dict(zip(names, map(float, vals)))
-
-        return out
+        vals = np.nanmean(np.abs(shap_vals), axis=0)
+        return dict(zip(names, map(float, vals)))
 
 
     # ───────────────────── DATA FOR UI: COVERAGE (2D PROJECTION) ─────────────────────
@@ -425,7 +420,7 @@ class BayesianOptimizer:
         searchspace_values_df = self.searchspace.discrete.exp_rep
         
         if df.empty and not next_re:
-            return {"x": [], "y": [], "c": []}
+            return {"x": [], "y": [], "c": [], "history_count": 0}
         
         # Build a combined dataframe: real experiments + recommendation rows
         if next_re:
@@ -433,7 +428,6 @@ class BayesianOptimizer:
             for rec in next_re:
                 params = rec.get("params", {})
                 row = {p: params.get(p, None) for p in self.opt_params}
-                row[target_name] = None    # no target for recommendation
                 rec_rows.append(row)
             df_all = pd.concat([df, pd.DataFrame(rec_rows)], ignore_index=True)
         else:
@@ -541,6 +535,8 @@ class BayesianOptimizer:
         X_real = X_scaled[:n_real]
         X_extra = X_scaled[n_real:]  # may be empty if no recommendations
                                 
+        if np.linalg.matrix_rank(X_real - X_real.mean(axis=0)) < 2:
+            return {"x": [], "y": [], "c": [], "history_count": n_real}
         pca = PCA(n_components=2, random_state=42)
 
         comp_real = pca.fit_transform(X_real)
@@ -572,10 +568,16 @@ class BayesianOptimizer:
             "x": comp[:, 0].round(6).tolist(),
             "y": comp[:, 1].round(6).tolist(),
             "c": c_out,
+            "history_count": n_real,
             "experimental": projected_exp,
         }
 
     # ───────────────────── DATA FOR UI: NEXT RECOMMENDATION CARD ─────────────────────
+    @property
+    def has_model_data(self):
+        df = self.experimental_opt_df
+        return len(df) >= 5 and df[self.target_names].notna().any().all()
+
     def get_next_recommendation(self, batch_size: int = 1) -> List[Dict[str, object]]:
         """
         Returns a list of dicts, each with:
@@ -589,7 +591,7 @@ class BayesianOptimizer:
         if rec is None or len(rec) == 0:
             return []
         
-        if self.experimental_opt_df.shape[0] > 4:
+        if self.has_model_data:
             stats = self.campaign.posterior_stats(rec)
         else:
             stats = None

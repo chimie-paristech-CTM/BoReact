@@ -222,7 +222,7 @@ class Acquisition1D(QWidget):
 
         # Corner case: no acquisition statistics
         if not data or not data.get("x") or not data.get("acq"):
-            self._draw_empty("Not sufficient observations for statistics")
+            self._draw_empty(self._results.get("acquisition_message") or "More measurements needed for the heatmap.")
             return
 
         x = np.asarray(data["x"], dtype=float)

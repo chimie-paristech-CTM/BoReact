@@ -107,6 +107,9 @@ class ConvergenceResult(QWidget):
         """
         Plot convergence from the provided dictionary.
         """
+        self._disconnect_hover()
+        self.stats_lbl.setToolTip("")
+        self.canvas.setToolTip("")
         self._last_data = convergence or {}
         self._target_name = target_name or ["Target"]
         self._historical_data_df = historical_data_df
@@ -120,6 +123,7 @@ class ConvergenceResult(QWidget):
         """
         Clear the figure and reset stats.
         """
+        self._disconnect_hover()
         self._last_data = None
         self._draw_empty()
 
@@ -176,7 +180,7 @@ class ConvergenceResult(QWidget):
             self.ax.clear()
             self._style_axes()
             self.stats_lbl.setText("Convergence")
-            self.canvas.draw_idle()
+        self.canvas.draw_idle()
 
     def _plot(self):
         self.stats_lbl.setVisible(True)
@@ -243,17 +247,7 @@ class ConvergenceResult(QWidget):
 
 
         # Init annotation (hidden by default)
-        if not hasattr(self, "_hover_annot"):
-            self._hover_annot = self.ax.annotate(
-                "", xy=(0, 0), xytext=(7, 7), textcoords="offset points",
-                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#888", lw=0.4, alpha=0.85),
-                fontsize=7, color="#111"
-            )
-            self._hover_annot.set_visible(False)
-
-        # Connect hover event once
-        if not hasattr(self, "_hover_cid"):
-            self._hover_cid = self.canvas.mpl_connect("motion_notify_event", self._on_hover)
+        self._connect_hover(self._on_hover)
 
         # Legend (minimal)
         leg = self.ax.legend(loc="upper left", fontsize=9, frameon=True)
@@ -289,6 +283,18 @@ class ConvergenceResult(QWidget):
             QMessageBox.information(self, "Saved", f"Convergence plot saved to:\n{path}")
 
 
+    def _disconnect_hover(self):
+        if hasattr(self, "_hover_cid"):
+            self.canvas.mpl_disconnect(self._hover_cid)
+
+    def _connect_hover(self, handler):
+        self._hover_annot = self.ax.annotate(
+            "", xy=(0, 0), xytext=(7, 7), textcoords="offset points",
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#888", lw=0.4, alpha=0.85),
+            fontsize=7, color="#111", visible=False
+        )
+        self._hover_cid = self.canvas.mpl_connect("motion_notify_event", handler)
+
     def _on_hover(self, event):
         """Show tooltip with parameter settings when hovering over scatter points."""
         vis = self._hover_annot.get_visible()
@@ -320,19 +326,25 @@ class ConvergenceResult(QWidget):
         self.save_btn.setVisible(True)
 
         data = self._last_data or {}
-        iter = data.get("iter", [])
+        iterations = data.get("iter", [])
         y0 = data.get("target_1", [])
         y1 = data.get("target_2", [])
-        df_target = data.get("target_values", [])
-        df = self._historical_data_df[[c for c in self._historical_data_df.columns if c != self._target_name[0]]] if self._historical_data_df is not None else None
-        
-        self.ax.clear()
-        self._style_axes()
-
-        if not y0 or not y1:
-            self._draw_empty("Not sufficient observations for statistics")
+        history = self._historical_data_df
+        partial = len(history) - len(iterations) if history is not None else 0
+        self.stats_lbl.setText("Pareto front")
+        if partial:
+            counts = f"{len(iterations)} complete experiments, {partial} partial"
+            self.stats_lbl.setToolTip(counts)
+        if not iterations:
+            if partial:
+                self.canvas.setToolTip(counts)
+            self._draw_empty("No experiments have all targets measured.")
             return
 
+        self.ax.clear()
+        self._style_axes()
+        df_target = data["target_values"]
+        df = history.loc[df_target.index] if history is not None else None
         all_y0 = df_target[self._target_name[0]]
         all_y1 = df_target[self._target_name[1]]
 
@@ -358,20 +370,9 @@ class ConvergenceResult(QWidget):
 
         # Save scatter + data for hover
         self._scatter = sc
-        self._scatter_data = {"all_y0": all_y0, "all_y1": all_y1, "df": df, "iter": iter}
+        self._scatter_data = {"all_y0": all_y0, "all_y1": all_y1, "df": df, "iter": iterations}
 
-        # Init annotation (hidden by default)
-        if not hasattr(self, "_hover_annot"):
-            self._hover_annot = self.ax.annotate(
-                "", xy=(0, 0), xytext=(7, 7), textcoords="offset points",
-                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#888", lw=0.4, alpha=0.85),
-                fontsize=7, color="#111"
-            )
-            self._hover_annot.set_visible(False)
-
-        # Connect hover event once
-        if not hasattr(self, "_hover_cid"):
-            self._hover_cid = self.canvas.mpl_connect("motion_notify_event", self._on_hover_pareto)
+        self._connect_hover(self._on_hover_pareto)
 
         # Legend (minimal)
         leg = self.ax.legend(loc="upper left", fontsize=9, frameon=True)
@@ -398,8 +399,8 @@ class ConvergenceResult(QWidget):
             if cont:
                 idx = ind["ind"][0]
                 it = self._scatter_data["iter"][idx]
-                y0 = self._scatter_data["all_y0"][idx]
-                y1 = self._scatter_data["all_y1"][idx]
+                y0 = self._scatter_data["all_y0"].iloc[idx]
+                y1 = self._scatter_data["all_y1"].iloc[idx]
 
                 # Extract parameters from df row (if available)
                 df = self._scatter_data.get("df")

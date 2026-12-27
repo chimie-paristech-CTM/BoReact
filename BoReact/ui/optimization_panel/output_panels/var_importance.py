@@ -130,7 +130,7 @@ class VarImportance(QWidget):
             self.target_combo.setCurrentText(self._current)
             self._plot_for_target(self._current)
         else:
-            self._draw_empty()
+            self._draw_empty("More measurements needed for importance.")
 
     def reset(self):
         self._importance = {}
@@ -164,7 +164,7 @@ class VarImportance(QWidget):
             for spine in self.ax.spines.values():
                 spine.set_color(SPINE_COLOR)
             self.ax.grid(False)
-            self.canvas.draw_idle()
+        self.canvas.draw_idle()
 
     def _on_param_changed(self, name: str):
         self._current = name

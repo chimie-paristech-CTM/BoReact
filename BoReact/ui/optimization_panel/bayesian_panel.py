@@ -5,7 +5,11 @@ from BoReact.ui.qt import (
 from BoReact.ui.qt import Qt, QEvent, Signal, QThread, QDialog
 from BoReact.ui.qt import QPixmap
 
+from html import escape
+
 import pandas as pd
+
+from BoReact.reactionOptimization.BayesianOptimizer import BayesianOptimizer
 
 from BoReact.utils import resource_path
 from BoReact.ui.utils import Spinner, Worker
@@ -252,8 +256,6 @@ class BayesianOptPanel(QWidget):
         - Call bo_main(...) to compute all datasets
         - Store results for later plots and update a tiny summary
         """
-        self.output_panel.reset()
-
         # 1) Grab inputs from the left panel
         cfg = self.input_panel.selected_excel_config()   # {'file_path','param_columns','target_columns', 'dataframe'}
         space_dict = self.input_panel.selected_param_space()
@@ -267,7 +269,7 @@ class BayesianOptPanel(QWidget):
                                 "Please select an Excel file, a target column, and set valid bounds/steps.")
             return
 
-        target_name = cfg["target_columns"]
+        targets = cfg["target_columns"]
 
         encoder_map = advanced_cfg.get("enc_types", {})
         acq_func = advanced_cfg.get("acq_func")
@@ -280,69 +282,9 @@ class BayesianOptPanel(QWidget):
         # --- Read full dataframe to check campaign_role before filtering ---
         df_full = pd.read_excel(self.experimental_data)
         
-        new_experiments_count = 0
-        if 'campaign_role' in list(df_full.columns):
-            if 0 in df_full['campaign_role'].values:
-                df_full = df_full.replace({'campaign_role': {0:'source', 1:'target'}})
-                df_full.to_excel(self.experimental_data, index=False)
-            new_experiments_count = (df_full['campaign_role'] == 'target').sum()
-            print(f"NUMBER OF NEW EXPERIMENTS {new_experiments_count}")
-            
-        df_in = df_full[target_name].dropna().reset_index(drop=True)
-
-        # --- Transfer Learning Context Check & Fallback Scenarios ---
-        task_parameter = None
-        tl_warning_msg = None
-        
-        if transfer_learning:
-            # Safely extract name and value whether it's an object or a dict
-            tl_name = getattr(transfer_learning, 'name', None) or (transfer_learning.get('name') if isinstance(transfer_learning, dict) else None)
-            tl_value = getattr(transfer_learning, 'param', None) or (transfer_learning.get('value') if isinstance(transfer_learning, dict) else None)
-            
-            if tl_name == "Two-Phased" and tl_value is not None:
-                total_experiments = len(df_in)
-                
-                if new_experiments_count <= tl_value:
-                    tl_warning_msg = (
-                        f"Insufficient total data for Two-Phased Transfer Learning.<br><br>"
-                        f"You have <b>{new_experiments_count}</b> experiments of the new campaign, but more than <b>{tl_value}</b> are required.<br>"
-                        f"The system will automatically switch to <b>Naive Transfer Learning</b>."
-                        f"The system will use a total of {total_experiments + new_experiments_count} experiments."
-                    )
-                    # Adjust the transfer_learning variable to indicate Naive mode for the backend
-                    if isinstance(transfer_learning, dict):
-                        transfer_learning['name'] = 'Naive'
-                    else:
-                        transfer_learning.name = 'Naive'
-                        
-                else:
-                    # Enough data for Two-Phased
-                    task_parameter = OptimizationParameter(param_name='campaign_role', param_type=ParameterType.TASK, values=['source', 'target'],
-                                                           active=['target'], task_parameter=True)
-                    
-        # Show warning if a fallback was triggered
-        if tl_warning_msg:
-            msg = QMessageBox(self)
-            msg.setIcon(QMessageBox.Icon.Warning)
-            msg.setWindowTitle("Transfer Learning Fallback")
-            msg.setText(f"<span style='font-size:11pt; color:#333;'>{tl_warning_msg}</span>")
-            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-            
-            btn_ok = msg.button(QMessageBox.StandardButton.Ok)
-            btn_ok.setText("Understood")
-            
-            # Apply minimalistic modern styling
-            msg.setStyleSheet(f"""
-                QMessageBox {{ background-color: white; }}
-                QLabel {{ font-size: 11pt; color: #333333; }}
-                QPushButton {{
-                    background-color: {SECONDARY_LIGHT}; border: 1px solid {SECONDARY_DARK};
-                    border-radius: 5px; padding: 4px 10px; min-width: 70px; color: #333; font-size: 9pt;
-                }}
-                QPushButton:hover {{ background-color: {SECONDARY}; border: 1px solid {SECONDARY_DARK}; color: black; }}
-                QPushButton:pressed {{ background-color: {SECONDARY_DARK}; color: white; }}
-            """)
-            msg.exec()
+        if 'campaign_role' in df_full and 0 in df_full['campaign_role'].values:
+            df_full = df_full.replace({'campaign_role': {0: 'source', 1: 'target'}})
+            df_full.to_excel(self.experimental_data, index=False)
 
         # Convert nested dict → (min, max, step) tuples expected by BayesianOptimizer
         discrete_params_dict = space_dict.get('discrete', {})
@@ -363,76 +305,70 @@ class BayesianOptPanel(QWidget):
             for p, v in mol_params_dict.items()
         ])
 
-        if task_parameter:
-            parameter_optimization.append(task_parameter)
-        
-        # -------------------------------------------------------------
-        # ERROR: No target values available and Bayesian recommender is selected
-        # -------------------------------------------------------------
-        if recommender == recommenderBO.BAYESIAN and len(df_in) == 0:
-            msg = QMessageBox(self)
-            msg.setIcon(QMessageBox.Icon.Critical)
-            msg.setWindowTitle("No Target Values Found")
+        usable = BayesianOptimizer.usable_measurements(df_full, parameter_optimization, targets)
+        warnings = []
+        if transfer_learning:
+            if isinstance(transfer_learning, dict):
+                mode = transfer_learning.get("name")
+                threshold = transfer_learning.get("value")
+            else:
+                mode, threshold = transfer_learning.name, transfer_learning.param
+            if mode == "Two-Phased" and threshold is not None:
+                new_count = (usable["campaign_role"] == "target").sum() if "campaign_role" in usable else 0
+                if new_count <= threshold:
+                    warnings.append(
+                        f"Two-phased transfer learning needs at least {threshold + 1} usable "
+                        f"experiments in the new campaign. You have {new_count}. "
+                        f"Continuing will use naive transfer learning with all {len(usable)} usable experiments."
+                    )
+                    if isinstance(transfer_learning, dict):
+                        transfer_learning["name"] = "Naive"
+                    else:
+                        transfer_learning.name = "Naive"
+                else:
+                    parameter_optimization.append(OptimizationParameter(
+                        param_name="campaign_role", param_type=ParameterType.TASK,
+                        values=["source", "target"], active=["target"], task_parameter=True,
+                    ))
+                    usable = usable.dropna(subset=["campaign_role"])
 
-            msg.setText(
-                "<span style='font-size:11pt; color:#333;'>"
-                "Bayesian Optimization requires at least one completed experiment.<br><br>"
-                "Currently, there are <b>0 usable rows</b> for the target column.<br>"
-                "Please run at least a few Random or LHS experiments first."
-                "</span>"
-            )
-
-            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-            ok_btn = msg.button(QMessageBox.StandardButton.Ok)
-            ok_btn.setText("OK")
-
-            msg.setStyleSheet(f"""
-                QMessageBox {{ background-color: white; }}
-                QLabel {{ font-size: 11pt; color: #333333; }}
-                QPushButton {{
-                    background-color: {SECONDARY_LIGHT}; border: 1px solid {SECONDARY_DARK};
-                    border-radius: 5px; padding: 4px 10px; min-width: 70px; color: #333; font-size: 9pt;
-                }}
-                QPushButton:hover {{ background-color: {SECONDARY}; border: 1px solid {SECONDARY_DARK}; color: black; }}
-                QPushButton:pressed {{ background-color: {SECONDARY_DARK}; color: white; }}
-            """)
-
-            result = msg.exec()
-            if result == QMessageBox.StandardButton.Ok:
+        if recommender == recommenderBO.BAYESIAN:
+            observations = usable[targets]
+            counts = observations.count()
+            missing = counts[counts == 0].index
+            if len(missing):
+                QMessageBox.warning(
+                    self, "Missing measurements",
+                    f"No usable measurements for <b>{escape(', '.join(missing))}</b>.<br><br>"
+                    "Add a value for each listed target in a row with all parameters filled in, "
+                    "or select Random or LHS to plan experiments."
+                )
+                return
+            if acq_func.name == "qLogNEHVI" and observations.dropna().empty:
+                QMessageBox.warning(
+                    self, "One complete experiment needed",
+                    "qLogNEHVI needs one experiment with all parameters and targets measured."
+                    "\n\nComplete one row or select qLogNParEGO in Advanced settings."
+                )
                 return
 
-        # -------------------------------------------------------------
-        # WARNING: Not enough experiments for Bayesian recommender
-        # condition = (#rows < 2 × #parameters) AND recommender == BAYESIAN
-        # -------------------------------------------------------------
-        n_rows = len(df_in)
-        n_params = len(parameter_optimization)  # includes discrete, categorical & molecular (as you constructed)
+            minimum = max(2 * len(parameter_optimization), 4)
+            sparse = counts[counts < minimum]
+            if not sparse.empty:
+                details = "<br>".join(f"<b>{escape(name)}</b> &mdash; {n}" for name, n in sparse.items())
+                warnings.append(
+                    f"Predictions may be less reliable for these targets. "
+                    f"We recommend at least {minimum} measurements per target.<br><br>{details}"
+                )
 
-        if recommender == recommenderBO.BAYESIAN and n_rows < max(2 * n_params, 4):
+        if warnings:
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Icon.Warning)
-            msg.setWindowTitle("Insufficient Data for Bayesian Optimization")
-
-            msg.setText(
-                "<span style='font-size:11pt; color:#333;'>"
-                "There are not enough experiments to properly inform the Bayesian model.<br><br>"
-                f"Found <b>{n_rows}</b> experiments but <b>~{2*n_params}</b> are recommended.<br>"
-                "It is suggested to switch to <b>Random</b> or <b>LHS</b> recommendations first.<br><br>"
-                "Do you want to continue anyway?"
-                "</span>"
-            )
-
+            msg.setWindowTitle("Review your experiment data")
+            msg.setText("<br><br>".join(warnings))
             msg.setStandardButtons(QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok)
+            msg.button(QMessageBox.StandardButton.Ok).setText("Continue")
 
-            btn_ok = msg.button(QMessageBox.StandardButton.Ok)
-            btn_cancel = msg.button(QMessageBox.StandardButton.Cancel)
-
-            btn_ok.setText("Continue")
-            btn_cancel.setText("Cancel")
-
-            # ─────────────────────────────────────────────
-            # Apply minimalistic modern styling
-            # ─────────────────────────────────────────────
             msg.setStyleSheet(f"""
                 QMessageBox {{ background-color: white; }}
                 QLabel {{ font-size: 11pt; color: #333333; }}
@@ -445,9 +381,10 @@ class BayesianOptPanel(QWidget):
             """)
 
             result = msg.exec()
-            if result == QMessageBox.StandardButton.Cancel:
+            if result != QMessageBox.StandardButton.Ok:
                 return
 
+        self.output_panel.reset()
         # 2) Call your main bayesian Optimization
         if cfg.get("file_path"):
             self.input_panel.save_current_settings(cfg["file_path"])
