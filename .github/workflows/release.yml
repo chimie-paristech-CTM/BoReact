@@ -1,0 +1,71 @@
+name: Release BoReact
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          tag=$(python -c 'import tomllib; print("v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          if [[ -z "$existing" ]]; then
+            grep -Fx "## $tag" CHANGELOG.md
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    needs: version
+    if: needs.version.outputs.tag != ''
+    uses: ./.github/workflows/build-windows.yml
+
+  macos:
+    needs: version
+    if: needs.version.outputs.tag != ''
+    uses: ./.github/workflows/build-macos.yml
+
+  publish:
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Publish both downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s downloads/BoReact.exe
+          test -s downloads/BoReact.dmg
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          url="$base/releases/download/$TAG"
+          {
+            echo "[Windows x64 (.exe)]($url/BoReact.exe) · [macOS Apple Silicon (.dmg)]($url/BoReact.dmg)"
+            echo
+            awk -v heading="## $TAG" '/^## / { show = ($0 == heading); next } show' CHANGELOG.md
+            echo "Built from [${GITHUB_SHA:0:7}]($base/commit/$GITHUB_SHA)."
+          } > notes.md
+          gh release create "$TAG" downloads/BoReact.exe downloads/BoReact.dmg \
+            --target "$GITHUB_SHA" --title "BoReact $TAG" --notes-file notes.md
+
+      - name: Verify public README downloads
+        run: |
+          for file in BoReact.exe BoReact.dmg; do
+            curl --fail --silent --show-error --location --head --retry 4 --retry-all-errors \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/$file" > /dev/null
+          done

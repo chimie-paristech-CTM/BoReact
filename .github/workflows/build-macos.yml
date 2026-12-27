@@ -2,11 +2,7 @@ name: Build macOS application
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/macos-compatibility]
-    paths:
-      - .github/workflows/build-macos.yml
-      - BoReact.spec
+  workflow_call:
 
 permissions:
   contents: read
@@ -31,19 +27,16 @@ jobs:
 
       - name: Create and verify disk image
         run: |
-          version=$(plutil -extract CFBundleShortVersionString raw dist/BoReact.app/Contents/Info.plist)
-          DMG="BoReact-$version-arm64.dmg"
-          echo "DMG=$DMG" >> "$GITHUB_ENV"
           mkdir dmg
           mv dist/BoReact.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname BoReact -srcfolder dmg -format UDZO "$DMG"
-          hdiutil verify "$DMG"
+          hdiutil create -volname BoReact -srcfolder dmg -format UDZO BoReact.dmg
+          hdiutil verify BoReact.dmg
 
       - name: Check packaged application startup
         run: |
           mount="$RUNNER_TEMP/BoReact"
-          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$mount"
+          hdiutil attach BoReact.dmg -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           cd "$RUNNER_TEMP"
           "$mount/BoReact.app/Contents/MacOS/BoReact" &
@@ -56,6 +49,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BoReact-macOS-arm64
-          path: ${{ env.DMG }}
+          path: BoReact.dmg
           if-no-files-found: error
           compression-level: 0

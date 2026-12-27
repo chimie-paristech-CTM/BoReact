@@ -1,12 +1,11 @@
 name: Build Windows Executable
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -15,22 +14,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Read version from pyproject.toml
-        id: version
-        shell: bash
-        run: |
-          VERSION=$(grep '^version' pyproject.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          echo "value=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Check tag does not already exist
-        shell: bash
-        run: |
-          TAG="v${{ steps.version.outputs.value }}"
-          if git ls-remote --tags origin | grep -q "refs/tags/${TAG}$"; then
-            echo "Tag ${TAG} already exists — did you forget to bump the version?"
-            exit 1
-          fi
 
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
@@ -41,7 +24,7 @@ jobs:
         run: pip install uv
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --locked
 
       - name: Build executable
         run: uv run --no-sync python -m PyInstaller --noconfirm BoReact.spec
@@ -51,27 +34,4 @@ jobs:
         with:
           name: BoReact-windows
           path: dist/BoReact.exe
-
-      - name: Extract changelog for this version
-        id: changelog
-        shell: bash
-        run: |
-          VERSION="v${{ steps.version.outputs.value }}"
-          NOTES=$(awk "/^## ${VERSION}/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md)
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.value }}
-          name: "BoReact v${{ steps.version.outputs.value }}"
-          body: |
-            ${{ steps.changelog.outputs.notes }}
-
-            ---
-            🔨 Built from commit [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
-          files: dist/BoReact.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          if-no-files-found: error

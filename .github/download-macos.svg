@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="34" viewBox="0 0 196 34">
+  <rect width="196" height="34" rx="7" fill="#30363d"/>
+  <path d="M22 9v11m-5-5 5 5 5-5m-12 6v3h14v-3" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="39" y="22" font-family="Arial, sans-serif" font-size="14" font-weight="bold" fill="white">macOS Apple Silicon</text>
+</svg>

@@ -2,6 +2,14 @@
   <img src="BoReact/ui/icons/BoReact.png" width="550">
 </p>
 
+<p align="center">
+  <a href="https://github.com/chimie-paristech-CTM/BoReact/releases/latest/download/BoReact.exe"><img src=".github/download-windows.svg" alt="Download BoReact for Windows x64 (.exe)"></a>
+  &nbsp;
+  <a href="https://github.com/chimie-paristech-CTM/BoReact/releases/latest/download/BoReact.dmg"><img src=".github/download-macos.svg" alt="Download BoReact for macOS on Apple Silicon (.dmg)"></a>
+</p>
+<p align="center">
+  <sub>The macOS app is not notarized. Gatekeeper may block it on first launch.</sub>
+</p>
 
 BoReact is a user-friendly desktop UI for **Bayesian optimization in chemistry workflows**. It is designed for researchers who want practical experiment recommendations without having to build a BO stack from scratch.
 
